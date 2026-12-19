@@ -23,7 +23,7 @@
   <meta property="og:description" content="@yield('og_description', 'Développement web et mobile sur mesure. Basé à Yaoundé, Cameroun. Services disponibles en Français et Anglais.')">
   <meta property="og:url" content="{{ url()->current() }}">
   <meta property="og:site_name" content="FobsDev">
-  <meta property="og:image" content="{{ asset('assets/img/profile/Proile-main.png') }}">
+  <meta property="og:image" content="{{ asset('media/brand/og-fr.jpg') }}">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="FobsDev - Développeur Web & Mobile">
@@ -32,7 +32,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="@yield('twitter_title', 'FobsDev - Développeur Web & Mobile')">
   <meta name="twitter:description" content="@yield('twitter_description', 'Création de sites web professionnels . Design moderne et responsive.')">
-  <meta name="twitter:image" content="{{ asset('assets/img/profile/Proile-main.png') }}">
+  <meta name="twitter:image" content="{{ asset('media/brand/og-fr.jpg') }}">
   <meta name="twitter:creator" content="@BoreilFobs">
   
   <!-- Additional SEO Tags -->
@@ -59,7 +59,7 @@
     "@type": "Person",
     "name": "Boreil Fobasso",
     "url": "{{ url('/') }}",
-    "image": "{{ asset('assets/img/profile/Proile-main.png') }}",
+    "image": "{{ asset('media/img/fobasso-600.webp') }}",
     "sameAs": [
       "https://www.linkedin.com/in/boreil-fobs-0206b0307/",
       "https://github.com/BoreilFobs",
@@ -87,8 +87,8 @@
     "name": "FobsDev",
     "description": "Développement web et mobile sur mesure. Design moderne, responsive et optimisé SEO.",
     "url": "{{ url('/') }}",
-    "logo": "{{ asset('assets/img/profile/Proile-main.png') }}",
-    "image": "{{ asset('assets/img/profile/Proile-main.png') }}",
+    "logo": "{{ asset('media/brand/icon-512.png') }}",
+    "image": "{{ asset('media/brand/og-fr.jpg') }}",
     "telephone": "+237 690 383 299",
     "email": "contact@fobs.dev",
     "address": {
@@ -122,8 +122,9 @@
 
   <!-- Favicons -->
 <!-- Favicons -->
-{{-- <link rel="icon" href="{{ asset('assets/img/favicon.png') }}"> --}}
-{{-- <link rel="apple-touch-icon" href="{{ asset('assets/img/apple-touch-icon.png') }}"> --}}
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
 <!-- Fonts -->
 <link rel="preconnect" href="https://fonts.googleapis.com">

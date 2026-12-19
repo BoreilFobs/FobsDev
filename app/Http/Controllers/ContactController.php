@@ -46,7 +46,8 @@ class ContactController extends Controller
     public function index()
     {
         $contacts = Contact::orderBy('created_at', 'desc')->paginate(20);
-        return view('dashboard.contacts.index', compact('contacts'));
+        $newCount = Contact::where('status', 'nouveau')->count();
+        return view('dashboard.contacts.index', compact('contacts', 'newCount'));
     }
 
     public function show(Contact $contact)

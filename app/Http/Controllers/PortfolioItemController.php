@@ -98,8 +98,8 @@ class PortfolioItemController extends Controller
      */
     public function show(string $id)
     {
-        $portfolioItem = PortfolioItem::findOrFail($id);
-        return view('dashboard.portfolio.show', compact('portfolioItem'));
+        // there is no separate detail screen in the admin; the edit form shows everything
+        return redirect()->route('dashboard.portfolio.edit', PortfolioItem::findOrFail($id)->id);
     }
 
     /**

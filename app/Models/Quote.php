@@ -45,6 +45,61 @@ class Quote extends Model
         'need_hosting' => 'boolean',
     ];
 
+    public const STATUSES = [
+        'nouveau' => 'Nouveau',
+        'en_cours' => 'En cours',
+        'devis_envoye' => 'Devis envoyé',
+        'accepte' => 'Accepté',
+        'refuse' => 'Refusé',
+        'termine' => 'Terminé',
+    ];
+
+    public const STATUS_COLORS = [
+        'nouveau' => 'accent',
+        'en_cours' => 'info',
+        'devis_envoye' => 'purple',
+        'accepte' => 'success',
+        'refuse' => 'secondary',
+        'termine' => 'dark',
+    ];
+
+    public const PROJECT_TYPES = [
+        'site_web' => 'Site web',
+        'e_commerce' => 'E-commerce',
+        'application_web' => 'Application web',
+        'application_mobile' => 'Application mobile',
+        'refonte' => 'Refonte',
+        'autre' => 'Autre',
+    ];
+
+    public const DEADLINES = [
+        '2_semaines' => '2 semaines',
+        '1_mois' => '1 mois',
+        '2_mois' => '2 mois',
+        '3_mois_plus' => '3 mois ou plus',
+        'flexible' => 'Flexible',
+    ];
+
+    public function getDeadlineLabelAttribute(): string
+    {
+        return self::DEADLINES[$this->deadline] ?? str_replace('_', ' ', (string) $this->deadline);
+    }
+
+    public function getStatusLabelAttribute(): string
+    {
+        return self::STATUSES[$this->status] ?? ucfirst(str_replace('_', ' ', (string) $this->status));
+    }
+
+    public function getStatusColorAttribute(): string
+    {
+        return self::STATUS_COLORS[$this->status] ?? 'secondary';
+    }
+
+    public function getProjectTypeLabelAttribute(): string
+    {
+        return self::PROJECT_TYPES[$this->project_type] ?? ucfirst(str_replace('_', ' ', (string) $this->project_type));
+    }
+
     // Scope pour les nouveaux devis
     public function scopeNew($query)
     {

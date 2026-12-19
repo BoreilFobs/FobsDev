@@ -1,0 +1,206 @@
+// FobsDev admin: shell (drawer, logout), toasts, and the few interactive forms.
+// Pages opt in through data attributes, so no Blade is printed inside scripts.
+// data-bs-dismiss="alert" buttons work once the plugin is loaded
+import 'bootstrap/js/dist/alert';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const csrf = () => $('meta[name="csrf-token"]')?.content ?? '';
+// fetch helper for the JSON endpoints, which all answer { success, message }
+const send = (url, method, body) => fetch(url, {
+  method,
+  headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf() },
+  body: body ? JSON.stringify(body) : undefined,
+}).then((r) => r.json());
+
+export function toast(message, type = 'success') {
+  let stack = $('.toast-stack');
+  if (!stack) {
+    stack = Object.assign(document.createElement('div'), { className: 'toast-stack' });
+    stack.setAttribute('role', 'status');
+    document.body.append(stack);
+  }
+  const el = Object.assign(document.createElement('div'), { className: `toast-msg${type === 'error' ? ' is-error' : ''}`, textContent: message });
+  stack.append(el);
+  setTimeout(() => el.remove(), 3500);
+}
+window.adminToast = toast;
+
+/* ---------- Shell ---------- */
+function shell() {
+  const root = document.documentElement;
+  const burger = $('[data-drawer-toggle]');
+  const setOpen = (open) => {
+    root.classList.toggle('admin-open', open);
+    burger?.setAttribute('aria-expanded', String(open));
+  };
+  burger?.addEventListener('click', () => setOpen(!root.classList.contains('admin-open')));
+  $('.admin-scrim')?.addEventListener('click', () => setOpen(false));
+  $$('.admin-nav a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+  matchMedia('(min-width: 992px)').addEventListener('change', () => setOpen(false));
+
+  // Logging out also forgets "keep me logged in" on this device
+  $$('[data-logout]').forEach((form) => form.addEventListener('submit', () => {
+    try { localStorage.removeItem('fobsdev_remember_login'); } catch {}
+  }));
+
+  // Delete buttons and other risky submits ask first
+  document.addEventListener('submit', (e) => {
+    const msg = e.target.dataset?.confirm;
+    if (msg && !confirm(msg)) e.preventDefault();
+  });
+
+}
+
+/* ---------- Login: remember the choice on this device ---------- */
+function login() {
+  const form = $('[data-login]');
+  if (!form) return;
+  const box = $('#remember', form);
+  try { if (localStorage.getItem('fobsdev_remember_login') === 'true') box.checked = true; } catch {}
+  form.addEventListener('submit', () => {
+    try {
+      if (box.checked) localStorage.setItem('fobsdev_remember_login', 'true');
+      else localStorage.removeItem('fobsdev_remember_login');
+    } catch {}
+  });
+}
+
+/* ---------- Lead: quick status change ---------- */
+function leadStatus() {
+  const form = $('[data-lead-status]');
+  if (!form) return;
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const btn = $('button[type=submit]', form);
+    btn.disabled = true;
+    send(form.dataset.leadStatus, 'PATCH', { status: form.elements.status.value })
+      .then((data) => {
+        if (!data.success) throw new Error(data.message);
+        location.reload();
+      })
+      .catch(() => { toast('Le statut n’a pas été mis à jour. Réessayez.', 'error'); btn.disabled = false; });
+  });
+}
+
+/* ---------- Portfolio form: features, technologies, slug ---------- */
+function portfolioForm() {
+  const form = $('[data-portfolio-form]');
+  if (!form) return;
+  const features = $('#features-container', form);
+  const techs = $('#technologies-container', form);
+
+  const input = (placeholder, value, key) => {
+    const el = Object.assign(document.createElement('input'), { type: 'text', className: 'form-control', placeholder, value: value ?? '' });
+    el.dataset.key = key;
+    el.setAttribute('aria-label', placeholder);
+    return el;
+  };
+  const removeBtn = (label) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn btn-outline-danger', innerHTML: '<i class="bi bi-trash" aria-hidden="true"></i>' });
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', () => b.parentElement.remove());
+    return b;
+  };
+  const addFeature = (f = {}) => {
+    const row = Object.assign(document.createElement('div'), { className: 'builder-row' });
+    row.append(input('Icône (ex. bi-check-circle-fill)', f.icon, 'icon'), input('Titre', f.title, 'title'), input('Description', f.description, 'description'), removeBtn('Retirer cette fonctionnalité'));
+    features.append(row);
+    return row;
+  };
+  const addTech = (name = '') => {
+    const row = Object.assign(document.createElement('div'), { className: 'builder-row builder-row--tech' });
+    row.append(input('Technologie (ex. Laravel, React)', name, 'name'), removeBtn('Retirer cette technologie'));
+    techs.append(row);
+    return row;
+  };
+
+  // after a failed save these hold what was typed, otherwise what is stored
+  (JSON.parse(form.dataset.features || 'null') || []).forEach(addFeature);
+  (JSON.parse(form.dataset.technologies || 'null') || []).forEach(addTech);
+  $('[data-add-feature]', form).addEventListener('click', () => $('input', addFeature()).focus());
+  $('[data-add-tech]', form).addEventListener('click', () => $('input', addTech()).focus());
+
+  form.addEventListener('submit', () => {
+    const val = (row, key) => $(`[data-key="${key}"]`, row).value.trim();
+    $('#features-json', form).value = JSON.stringify($$('.builder-row', features)
+      .map((r) => ({ icon: val(r, 'icon'), title: val(r, 'title'), description: val(r, 'description') }))
+      .filter((f) => f.title));
+    $('#technologies-json', form).value = JSON.stringify($$('.builder-row', techs).map((r) => val(r, 'name')).filter(Boolean));
+  });
+
+  const title = $('#title', form), slug = $('#slug', form);
+  title.addEventListener('blur', () => {
+    if (!slug.value) slug.value = title.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+  });
+}
+
+/* ---------- Portfolio gallery: drag to reorder, delete ---------- */
+function gallery() {
+  const box = $('[data-gallery]');
+  if (!box) return;
+  const items = () => $$('.gallery-item', box);
+  const renumber = () => items().forEach((el, i) => { $('.order', el).textContent = `#${i + 1}`; });
+  let dragged = null;
+
+  box.addEventListener('dragstart', (e) => {
+    dragged = e.target.closest('.gallery-item');
+    if (!dragged) return;
+    dragged.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+  });
+  box.addEventListener('dragover', (e) => {
+    const over = e.target.closest('.gallery-item');
+    if (!over || !dragged) return;
+    e.preventDefault();
+    items().forEach((el) => el.classList.toggle('drag-over', el === over && el !== dragged));
+  });
+  box.addEventListener('drop', (e) => {
+    const target = e.target.closest('.gallery-item');
+    if (!target || !dragged || target === dragged) return;
+    e.preventDefault();
+    const list = items();
+    target[list.indexOf(dragged) < list.indexOf(target) ? 'after' : 'before'](dragged);
+  });
+  box.addEventListener('dragend', () => {
+    if (!dragged) return;
+    dragged.classList.remove('dragging');
+    items().forEach((el) => el.classList.remove('drag-over'));
+    dragged = null;
+    // The server expects each image's stored position, in the new order
+    const order = items().map((el) => Number(el.dataset.index));
+    if (order.every((v, i) => v === i)) return;
+    send(box.dataset.reorderUrl, 'POST', { order })
+      .then((data) => {
+        if (!data.success) throw new Error();
+        items().forEach((el, i) => { el.dataset.index = i; });
+        renumber();
+        toast('Ordre de la galerie enregistré');
+      })
+      .catch(() => toast('L’ordre n’a pas été enregistré. Rechargez la page.', 'error'));
+  });
+
+  box.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-delete-image]');
+    if (!btn || !confirm('Supprimer cette image de la galerie ?')) return;
+    const item = btn.closest('.gallery-item');
+    btn.disabled = true;
+    send(box.dataset.deleteUrl.replace('__INDEX__', item.dataset.index), 'DELETE')
+      .then((data) => {
+        if (!data.success) throw new Error();
+        item.remove();
+        // later images move up one place on the server too
+        items().forEach((el, i) => { el.dataset.index = i; });
+        renumber();
+        toast('Image supprimée');
+      })
+      .catch(() => { toast('L’image n’a pas été supprimée.', 'error'); btn.disabled = false; });
+  });
+}
+
+shell();
+login();
+leadStatus();
+portfolioForm();
+gallery();

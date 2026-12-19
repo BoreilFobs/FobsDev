@@ -74,7 +74,9 @@ class QuoteController extends Controller
     public function index()
     {
         $quotes = Quote::latest()->paginate(20);
-        return view('dashboard.quotes.index', compact('quotes'));
+        // totals over every quote, not only the current page
+        $counts = Quote::query()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
+        return view('dashboard.quotes.index', compact('quotes', 'counts'));
     }
 
     // Dashboard - Voir un devis

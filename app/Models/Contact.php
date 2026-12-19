@@ -20,6 +20,22 @@ class Contact extends Model
         'read_at' => 'datetime',
     ];
 
+    public const STATUSES = ['nouveau' => 'Nouveau', 'lu' => 'Lu', 'repondu' => 'Répondu'];
+
+    public function getStatusLabelAttribute(): string
+    {
+        return self::STATUSES[$this->status] ?? 'Répondu';
+    }
+
+    public function getStatusColorAttribute(): string
+    {
+        return match ($this->status) {
+            'nouveau' => 'accent',
+            'lu' => 'secondary',
+            default => 'success',
+        };
+    }
+
     public function markAsRead()
     {
         $oldStatus = $this->status;

@@ -181,6 +181,23 @@ class Lead extends Model
     /**
      * Get all available statuses
      */
+    /**
+     * Keyless Google Maps embed built from the saved link: coordinates, a place name or a q= search.
+     * Short links (maps.app.goo.gl) carry none of these, so they get no embed, only the link.
+     */
+    public function getMapsEmbedUrlAttribute(): ?string
+    {
+        $link = urldecode((string) $this->maps_link);
+        $query = match (true) {
+            (bool) preg_match('/@(-?\d+\.\d+),(-?\d+\.\d+)/', $link, $m) => "{$m[1]},{$m[2]}",
+            (bool) preg_match('#/place/([^/@?]+)#', $link, $m) => str_replace('+', ' ', $m[1]),
+            (bool) preg_match('/[?&]q=([^&]+)/', $link, $m) => str_replace('+', ' ', $m[1]),
+            default => null,
+        };
+
+        return $query ? 'https://maps.google.com/maps?q='.rawurlencode($query).'&z=16&output=embed' : null;
+    }
+
     public static function getStatuses(): array
     {
         return [

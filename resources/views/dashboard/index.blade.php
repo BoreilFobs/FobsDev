@@ -1,195 +1,91 @@
 @extends('dashboard.layout')
 
-@section('title', 'Dashboard')
-
-@section('page-title', 'Dashboard Overview')
+@section('title', 'Vue d’ensemble')
+@section('page-title', 'Vue d’ensemble')
 
 @section('content')
-<div class="container-fluid">
-    <div class="stats-grid">
-        <!-- Portfolio Stats -->
-        <div>
-            <div class="stat-card">
-                <div class="stat-icon">
-                    <i class="bi bi-briefcase-fill"></i>
-                </div>
-                <h3>{{ $portfolioCount }}</h3>
-                <p>Total Projets</p>
-            </div>
-        </div>
+    <x-admin.page-head :title="'Bonjour, '.(auth()->user()->name ?? 'Admin')" :subtitle="ucfirst(now()->locale('fr')->isoFormat('dddd D MMMM YYYY'))">
+        <x-slot:actions>
+            <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-gradient"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter un projet</a>
+            <a href="{{ route('dashboard.leads.create') }}" class="btn btn-outline-secondary"><i class="bi bi-crosshair" aria-hidden="true"></i>Nouveau lead</a>
+        </x-slot:actions>
+    </x-admin.page-head>
 
-        <!-- Nouvelles demandes de devis -->
-        <div>
-            <div class="stat-card">
-                <div class="stat-icon">
-                    <i class="bi bi-file-earmark-text-fill"></i>
-                </div>
-                <h3>{{ $newQuotesCount }}</h3>
-                <p>Nouveaux Devis</p>
-                @if($newQuotesCount > 0)
-                    <span class="badge bg-danger">Nouveau</span>
-                @endif
-            </div>
-        </div>
-
-        <!-- Nouveaux messages -->
-        <div>
-            <div class="stat-card">
-                <div class="stat-icon">
-                    <i class="bi bi-envelope-fill"></i>
-                </div>
-                <h3>{{ $newContactsCount }}</h3>
-                <p>Nouveaux Messages</p>
-                @if($newContactsCount > 0)
-                    <span class="badge bg-danger">Nouveau</span>
-                @endif
-            </div>
-        </div>
-
-        <!-- Projets actifs -->
-        <div>
-            <div class="stat-card">
-                <div class="stat-icon">
-                    <i class="bi bi-check-circle-fill"></i>
-                </div>
-                <h3>{{ $activePortfolioCount }}</h3>
-                <p>Projets Actifs</p>
-            </div>
-        </div>
+    <div class="stats">
+        <x-admin.stat icon="file-earmark-text" tone="coral" :value="$newQuotesCount" label="Devis à traiter" :href="route('dashboard.quotes.index')" />
+        <x-admin.stat icon="envelope" tone="amber" :value="$newContactsCount" label="Messages non lus" :href="route('dashboard.contacts.index')" />
+        <x-admin.stat icon="alarm" tone="red" :value="$followUpCount" label="Leads à relancer" :href="route('dashboard.leads.index')" />
+        <x-admin.stat icon="collection" tone="lagoon" :value="$activePortfolioCount.' / '.$portfolioCount" label="Projets en ligne" :href="route('dashboard.portfolio.index')" />
     </div>
 
-    <!-- Récentes demandes de devis -->
-    @if($recentQuotes->count() > 0)
-    <div class="row mt-4">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <h5 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>Demandes de Devis Récentes</h5>
-                    <a href="{{ route('dashboard.quotes.index') }}" class="btn btn-sm btn-gradient">Voir tout</a>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Client</th>
-                                    <th>Email</th>
-                                    <th>Type de Projet</th>
-                                    <th>Budget</th>
-                                    <th>Statut</th>
-                                    <th>Date</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($recentQuotes as $quote)
-                                <tr>
-                                    <td data-label="Client"><strong>{{ $quote->full_name }}</strong></td>
-                                    <td data-label="Email">{{ $quote->email }}</td>
-                                    <td data-label="Type">
-                                        @switch($quote->project_type)
-                                            @case('site_web') Site Web @break
-                                            @case('e_commerce') E-commerce @break
-                                            @case('application_web') Application Web @break
-                                            @case('application_mobile') Application Mobile @break
-                                            @case('refonte') Refonte @break
-                                            @default Autre
-                                        @endswitch
-                                    </td>
-                                    <td data-label="Budget">{{ number_format($quote->budget_range, 0, ',', ' ') }} €</td>
-                                    <td data-label="Statut">
-                                        @if($quote->status === 'nouveau')
-                                            <span class="badge bg-danger">Nouveau</span>
-                                        @elseif($quote->status === 'en_cours')
-                                            <span class="badge" style="background: var(--accent-color);">En cours</span>
-                                        @else
-                                            <span class="badge bg-secondary">{{ ucfirst($quote->status) }}</span>
-                                        @endif
-                                    </td>
-                                    <td data-label="Date">{{ $quote->created_at->diffForHumans() }}</td>
-                                </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    @endif
-
-    <!-- Récents messages de contact -->
-    @if($recentContacts->count() > 0)
-    <div class="row mt-4">
-        <div class="col-12">
-            <div class="card">
-                <div class="card-header d-flex justify-content-between align-items-center">
-                    <h5 class="mb-0"><i class="bi bi-envelope me-2"></i>Messages Récents</h5>
-                    <a href="{{ route('dashboard.contacts.index') }}" class="btn btn-sm btn-gradient">Voir tout</a>
-                </div>
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Nom</th>
-                                    <th>Email</th>
-                                    <th>Sujet</th>
-                                    <th>Statut</th>
-                                    <th>Date</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($recentContacts as $contact)
-                                <tr>
-                                    <td data-label="Nom"><strong>{{ $contact->name }}</strong></td>
-                                    <td data-label="Email">{{ $contact->email }}</td>
-                                    <td data-label="Sujet">{{ Str::limit($contact->subject, 50) }}</td>
-                                    <td data-label="Statut">
-                                        @if($contact->status === 'nouveau')
-                                            <span class="badge bg-danger">Nouveau</span>
-                                        @elseif($contact->status === 'lu')
-                                            <span class="badge" style="background: var(--accent-color);">Lu</span>
-                                        @else
-                                            <span class="badge bg-success">Répondu</span>
-                                        @endif
-                                    </td>
-                                    <td data-label="Date">{{ $contact->created_at->diffForHumans() }}</td>
-                                </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    @endif
-
-    <!-- Quick Actions -->
-    <div class="row mt-4">
-        <div class="col-12">
-            <div class="card">
+    <div class="row g-3">
+        <div class="col-12 col-xl-7">
+            <section class="card h-100">
                 <div class="card-header">
-                    <h5 class="mb-0"><i class="bi bi-lightning-fill me-2"></i>Actions Rapides</h5>
+                    <h5><i class="bi bi-file-earmark-text" aria-hidden="true"></i>Dernières demandes de devis</h5>
+                    <a href="{{ route('dashboard.quotes.index') }}" class="btn btn-sm btn-outline-secondary">Tous les devis</a>
                 </div>
-                <div class="card-body">
-                    <div class="d-flex flex-wrap gap-2">
-                        <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-gradient">
-                            <i class="bi bi-plus-circle me-2"></i>Nouveau Projet
-                        </a>
-                        <a href="{{ route('dashboard.quotes.index') }}" class="btn btn-outline-primary">
-                            <i class="bi bi-file-earmark-text me-2"></i>Gérer les Devis
-                        </a>
-                        <a href="{{ route('dashboard.contacts.index') }}" class="btn btn-outline-primary">
-                            <i class="bi bi-envelope me-2"></i>Voir les Messages
-                        </a>
-                        <a href="/" target="_blank" class="btn btn-outline-secondary">
-                            <i class="bi bi-eye me-2"></i>Voir le Portfolio
-                        </a>
-                    </div>
-                </div>
-            </div>
+                @forelse($recentQuotes as $quote)
+                    <a href="{{ route('dashboard.quotes.show', $quote) }}" class="feed-item">
+                        <span class="feed-main">
+                            <b>{{ $quote->full_name }}</b>
+                            <span class="cell-sub">{{ $quote->project_type_label }}, {{ number_format($quote->budget_range, 0, ',', ' ') }} €</span>
+                        </span>
+                        <span class="feed-end">
+                            <span class="badge bg-{{ $quote->status_color }}">{{ $quote->status_label }}</span>
+                            <time class="cell-sub" datetime="{{ $quote->created_at->toIso8601String() }}">{{ $quote->created_at->diffForHumans() }}</time>
+                        </span>
+                    </a>
+                @empty
+                    <x-admin.empty icon="file-earmark-text" text="Aucune demande de devis pour l’instant." />
+                @endforelse
+            </section>
         </div>
+
+        <div class="col-12 col-xl-5">
+            <section class="card h-100">
+                <div class="card-header">
+                    <h5><i class="bi bi-envelope" aria-hidden="true"></i>Derniers messages</h5>
+                    <a href="{{ route('dashboard.contacts.index') }}" class="btn btn-sm btn-outline-secondary">Tous les messages</a>
+                </div>
+                @forelse($recentContacts as $contact)
+                    <a href="{{ route('dashboard.contacts.show', $contact) }}" @class(['feed-item', 'is-new' => $contact->status === 'nouveau'])>
+                        <span class="feed-main">
+                            <b>{{ $contact->name }}</b>
+                            <span class="cell-sub">{{ Str::limit($contact->subject, 48) }}</span>
+                        </span>
+                        <span class="feed-end">
+                            <span class="badge bg-{{ $contact->status_color }}">{{ $contact->status_label }}</span>
+                            <time class="cell-sub" datetime="{{ $contact->created_at->toIso8601String() }}">{{ $contact->created_at->diffForHumans() }}</time>
+                        </span>
+                    </a>
+                @empty
+                    <x-admin.empty icon="envelope-open" text="Aucun message reçu pour l’instant." />
+                @endforelse
+            </section>
+        </div>
+
+        @if($dueLeads->isNotEmpty())
+            <div class="col-12">
+                <section class="card">
+                    <div class="card-header">
+                        <h5><i class="bi bi-alarm" aria-hidden="true"></i>Leads à relancer</h5>
+                        <a href="{{ route('dashboard.leads.index') }}" class="btn btn-sm btn-outline-secondary">Tous les leads</a>
+                    </div>
+                    @foreach($dueLeads as $lead)
+                        <a href="{{ route('dashboard.leads.show', $lead) }}" class="feed-item">
+                            <span class="feed-main">
+                                <b>{{ $lead->company_name }}</b>
+                                <span class="cell-sub">{{ $lead->contact_person ?: (App\Models\Lead::getCategories()[$lead->category] ?? $lead->category) }}</span>
+                            </span>
+                            <span class="feed-end">
+                                <span class="badge bg-{{ $lead->status_color }}">{{ $lead->status_label }}</span>
+                                <span class="cell-sub text-danger-emphasis">Relance prévue le {{ $lead->next_follow_up_date->format('d/m/Y') }}</span>
+                            </span>
+                        </a>
+                    @endforeach
+                </section>
+            </div>
+        @endif
     </div>
-</div>
 @endsection

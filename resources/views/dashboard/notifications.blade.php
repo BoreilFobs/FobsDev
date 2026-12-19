@@ -1,190 +1,117 @@
 @extends('dashboard.layout')
 
-@section('title', 'Notification Settings')
+@section('title', 'Notifications')
+@section('page-title', 'Notifications')
 
-@section('page-title', 'Push Notifications')
+@php $devices = auth()->user()->adminDevices; @endphp
 
 @section('content')
-<div class="container-fluid">
-    <div class="row justify-content-center">
-        <div class="col-lg-8">
-            <div class="stat-card">
-                <h4 class="mb-4">
-                    <i class="bi bi-bell-fill me-2" style="color: var(--accent-color);"></i>
-                    Notification Settings
-                </h4>
+    <x-admin.page-head title="Notifications" subtitle="Recevez une alerte dès qu’un devis, un message ou un changement de lead arrive." />
 
-                <div class="alert alert-info">
-                    <i class="bi bi-info-circle me-2"></i>
-                    Enable push notifications to receive real-time alerts when new quotes or contact messages are submitted.
-                </div>
-
-                <div class="card mb-4" style="border-color: var(--surface-color);">
-                    <div class="card-body">
-                        <h5 class="card-title">
-                            <i class="bi bi-laptop me-2"></i>
-                            Current Device
-                        </h5>
-                        <p class="text-muted mb-3">This browser will receive push notifications when logged in as admin.</p>
-                        
-                        <div id="notification-status" class="mb-3">
-                            <div class="spinner-border spinner-border-sm text-primary" role="status">
-                                <span class="visually-hidden">Loading...</span>
-                            </div>
-                            <span class="ms-2">Checking notification status...</span>
-                        </div>
-
-                        <button id="enable-notifications-btn" class="btn btn-gradient" style="display: none;">
-                            <i class="bi bi-bell-fill me-2"></i>Enable Notifications
-                        </button>
-
-                        <button id="test-notification-btn" class="btn btn-outline-primary" style="display: none;">
-                            <i class="bi bi-send me-2"></i>Send Test Notification
-                        </button>
+    <div class="row g-3">
+        <div class="col-12 col-lg-5">
+            <section class="card h-100">
+                <div class="card-header"><h5><i class="bi bi-laptop" aria-hidden="true"></i>Cet appareil</h5></div>
+                <div class="card-body">
+                    <p id="notification-status" class="d-flex align-items-center gap-2 mb-3" role="status">
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                        Vérification de l’autorisation…
+                    </p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" id="enable-notifications-btn" class="btn btn-gradient" hidden><i class="bi bi-bell" aria-hidden="true"></i>Activer les notifications</button>
+                        <button type="button" id="test-notification-btn" class="btn btn-outline-primary" hidden><i class="bi bi-send" aria-hidden="true"></i>Envoyer une notification de test</button>
                     </div>
+                    <p class="form-text mt-3 mb-0">Le navigateur demande votre accord la première fois. S’il a été refusé, autorisez fobs.dev dans les réglages du site.</p>
                 </div>
+            </section>
+        </div>
 
-                <div class="card" style="border-color: var(--surface-color);">
-                    <div class="card-body">
-                        <h5 class="card-title">
-                            <i class="bi bi-phone me-2"></i>
-                            Registered Devices
-                        </h5>
-                        <p class="text-muted mb-3">Devices that will receive notifications when you're logged in.</p>
-                        
-                        @if(auth()->user()->adminDevices->count() > 0)
-                            <div class="table-responsive">
-                                <table class="table">
-                                    <thead>
+        <div class="col-12 col-lg-7">
+            <section class="card h-100">
+                <div class="card-header">
+                    <h5><i class="bi bi-phone" aria-hidden="true"></i>Appareils enregistrés</h5>
+                    <span class="badge bg-secondary">{{ $devices->count() }}</span>
+                </div>
+                @if($devices->isEmpty())
+                    <x-admin.empty icon="bell-slash" text="Aucun appareil enregistré. Activez les notifications sur celui-ci." />
+                @else
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-cards">
+                                <thead>
+                                    <tr>
+                                        <th scope="col">Appareil</th>
+                                        <th scope="col">Type</th>
+                                        <th scope="col">Dernière utilisation</th>
+                                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($devices as $device)
                                         <tr>
-                                            <th>Device</th>
-                                            <th>Type</th>
-                                            <th>Last Used</th>
-                                            <th>Actions</th>
+                                            <td data-label="Appareil" class="small" title="{{ $device->device_name }}">{{ Str::limit($device->device_name, 48) }}</td>
+                                            <td data-label="Type"><span class="badge bg-secondary">{{ $device->device_type }}</span></td>
+                                            <td data-label="Dernière utilisation">{{ $device->last_used_at?->diffForHumans() ?? 'Jamais' }}</td>
+                                            <td class="cell-actions text-end">
+                                                <button type="button" class="btn btn-sm btn-outline-danger" data-remove-device="{{ $device->device_token }}" aria-label="Retirer cet appareil"><i class="bi bi-trash" aria-hidden="true"></i>Retirer</button>
+                                            </td>
                                         </tr>
-                                    </thead>
-                                    <tbody>
-                                        @foreach(auth()->user()->adminDevices as $device)
-                                            <tr>
-                                                <td>
-                                                    <small>{{ Str::limit($device->device_name, 50) }}</small>
-                                                </td>
-                                                <td>
-                                                    <span class="badge bg-secondary">{{ $device->device_type }}</span>
-                                                </td>
-                                                <td>
-                                                    <small>{{ $device->last_used_at?->diffForHumans() ?? 'Never' }}</small>
-                                                </td>
-                                                <td>
-                                                    <button class="btn btn-sm btn-outline-danger" onclick="removeDevice('{{ $device->device_token }}')">
-                                                        <i class="bi bi-trash"></i>
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        @endforeach
-                                    </tbody>
-                                </table>
-                            </div>
-                        @else
-                            <p class="text-muted">No devices registered yet.</p>
-                        @endif
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
-                </div>
-
-                <div class="alert alert-warning mt-4">
-                    <i class="bi bi-exclamation-triangle me-2"></i>
-                    <strong>Note:</strong> You need to allow notifications in your browser settings. Make sure to accept the permission prompt when it appears.
-                </div>
-            </div>
+                @endif
+            </section>
         </div>
     </div>
-</div>
 @endsection
 
 @section('scripts')
 <script>
-document.addEventListener('DOMContentLoaded', function() {
-    checkNotificationStatus();
-
-    document.getElementById('enable-notifications-btn')?.addEventListener('click', function() {
-        requestNotificationPermission();
-    });
-
-    document.getElementById('test-notification-btn')?.addEventListener('click', function() {
-        sendTestNotification();
-    });
-});
-
-function checkNotificationStatus() {
-    const statusDiv = document.getElementById('notification-status');
+(() => {
+    const status = document.getElementById('notification-status');
     const enableBtn = document.getElementById('enable-notifications-btn');
     const testBtn = document.getElementById('test-notification-btn');
-
-    if (!('Notification' in window)) {
-        statusDiv.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle me-2"></i>Your browser does not support notifications</span>';
-        return;
-    }
-
-    const permission = Notification.permission;
-
-    if (permission === 'granted') {
-        statusDiv.innerHTML = '<span class="text-success"><i class="bi bi-check-circle me-2"></i>Notifications enabled</span>';
-        testBtn.style.display = 'inline-block';
-    } else if (permission === 'denied') {
-        statusDiv.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle me-2"></i>Notifications blocked. Please enable in browser settings.</span>';
-    } else {
-        statusDiv.innerHTML = '<span class="text-warning"><i class="bi bi-exclamation-triangle me-2"></i>Notifications not enabled</span>';
-        enableBtn.style.display = 'inline-block';
-    }
-}
-
-function sendTestNotification() {
-    fetch('{{ route("dashboard.notifications.test") }}', {
+    const csrf = document.querySelector('meta[name="csrf-token"]').content;
+    const post = (url, body) => fetch(url, {
         method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            alert('Test notification sent! Check your notifications.');
-        } else {
-            alert(data.message || 'Failed to send test notification');
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        alert('Error sending test notification');
-    });
-}
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        body: JSON.stringify(body ?? {}),
+    }).then((r) => r.json());
 
-function removeDevice(token) {
-    if (!confirm('Are you sure you want to remove this device?')) {
-        return;
+    const show = (icon, tone, text) => {
+        status.innerHTML = `<i class="bi bi-${icon} text-${tone}" aria-hidden="true"></i>`;
+        status.append(text);
+    };
+
+    function check() {
+        enableBtn.hidden = testBtn.hidden = true;
+        if (!('Notification' in window)) return show('x-octagon', 'danger', 'Ce navigateur ne gère pas les notifications.');
+        if (Notification.permission === 'granted') { show('check-circle', 'success', 'Notifications activées sur cet appareil.'); testBtn.hidden = false; }
+        else if (Notification.permission === 'denied') show('slash-circle', 'danger', 'Notifications bloquées dans les réglages du navigateur.');
+        else { show('exclamation-circle', 'warning', 'Notifications pas encore activées.'); enableBtn.hidden = false; }
     }
 
-    fetch('{{ route("dashboard.notifications.unregister") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
-        },
-        body: JSON.stringify({ token: token })
-    })
-    .then(response => response.json())
-    .then(data => {
-        if (data.success) {
-            location.reload();
-        } else {
-            alert('Failed to remove device');
-        }
-    })
-    .catch(error => {
-        console.error('Error:', error);
-        alert('Error removing device');
+    check();
+    navigator.permissions?.query({ name: 'notifications' }).then((p) => { p.onchange = check; }).catch(() => {});
+    enableBtn.addEventListener('click', () => requestNotificationPermission());
+
+    testBtn.addEventListener('click', () => {
+        testBtn.disabled = true;
+        post(@json(route('dashboard.notifications.test')))
+            .then((d) => adminToast(d.success ? 'Notification de test envoyée.' : (d.message || 'La notification de test n’est pas partie.'), d.success ? 'success' : 'error'))
+            .catch(() => adminToast('La notification de test n’est pas partie.', 'error'))
+            .finally(() => { testBtn.disabled = false; });
     });
-}
+
+    document.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-remove-device]');
+        if (!btn || !confirm('Retirer cet appareil ? Il ne recevra plus de notifications.')) return;
+        post(@json(route('dashboard.notifications.unregister')), { token: btn.dataset.removeDevice })
+            .then((d) => { if (!d.success) throw new Error(); location.reload(); })
+            .catch(() => adminToast('L’appareil n’a pas été retiré.', 'error'));
+    });
+})();
 </script>
 @endsection

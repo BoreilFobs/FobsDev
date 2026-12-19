@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use App\Models\PortfolioItem;
 use App\Models\Quote;
 use App\Models\Contact;
+use App\Models\Lead;
 use Illuminate\Support\Facades\Auth;
 
 class DashboardController extends Controller
@@ -27,13 +28,19 @@ class DashboardController extends Controller
         // Récents messages de contact
         $recentContacts = Contact::latest()->take(5)->get();
         
+        // Leads dont la relance est due
+        $followUpCount = Lead::needsFollowUp()->count();
+        $dueLeads = Lead::needsFollowUp()->orderBy('next_follow_up_date')->take(5)->get();
+        
         return view('dashboard.index', compact(
             'portfolioCount', 
             'activePortfolioCount',
             'newQuotesCount',
             'newContactsCount',
             'recentQuotes',
-            'recentContacts'
+            'recentContacts',
+            'followUpCount',
+            'dueLeads'
         ));
     }
 

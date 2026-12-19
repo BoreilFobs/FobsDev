@@ -45,12 +45,20 @@
   <meta property="og:title" content="{{ $t['meta']['title'] }}">
   <meta property="og:description" content="{{ $t['meta']['og'] }}">
   <meta property="og:url" content="{{ $here }}">
-  <meta property="og:image" content="{{ asset('media/img/fobasso-og.jpg') }}">
+  <meta property="og:image" content="{{ asset('media/brand/og-'.$lang.'.jpg') }}">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="{{ $t['meta']['title'] }}">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:creator" content="@BoreilFobs">
+  <meta name="twitter:title" content="{{ $t['meta']['title'] }}">
+  <meta name="twitter:description" content="{{ $t['meta']['og'] }}">
+  <meta name="twitter:image" content="{{ asset('media/brand/og-'.$lang.'.jpg') }}">
   <meta name="theme-color" content="#07100f">
-  <link rel="manifest" href="{{ asset('manifest.json') }}">
-  <link rel="icon" href="{{ asset('assets/img/icon-192.svg') }}" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",

@@ -1,24 +1,30 @@
 {
-    "name": "FobsDev Admin Dashboard",
-    "short_name": "FobsDev Dashboard",
-    "description": "Administrative dashboard for FobsDev notifications and management",
+    "name": "FobsDev Admin",
+    "short_name": "FobsDev",
+    "description": "Tableau de bord FobsDev : portfolio, devis, messages, leads et notifications.",
     "start_url": "/dashboard",
     "display": "standalone",
-    "background_color": "#2d2320",
-    "theme_color": "#a86d37",
+    "background_color": "#07100f",
+    "theme_color": "#07100f",
     "orientation": "portrait-primary",
     "icons": [
         {
-            "src": "/assets/img/icon-192.svg",
+            "src": "/media/brand/icon-192.png",
             "sizes": "192x192",
-            "type": "image/svg+xml",
-            "purpose": "any maskable"
+            "type": "image/png",
+            "purpose": "any"
         },
         {
-            "src": "/assets/img/icon-512.svg",
+            "src": "/media/brand/icon-512.png",
             "sizes": "512x512",
-            "type": "image/svg+xml",
-            "purpose": "any maskable"
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/media/brand/icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
         }
     ],
     "permissions": [

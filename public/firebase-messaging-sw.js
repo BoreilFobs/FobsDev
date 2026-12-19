@@ -24,8 +24,8 @@ messaging.onBackgroundMessage((payload) => {
     const notificationTitle = payload.notification.title;
     const notificationOptions = {
         body: payload.notification.body,
-        icon: '/assets/img/profile/Proile-main.png',
-        badge: '/assets/img/profile/Proile-main.png',
+        icon: '/media/brand/icon-192.png',
+        badge: '/media/brand/badge-96.png',
         data: payload.data
     };
 

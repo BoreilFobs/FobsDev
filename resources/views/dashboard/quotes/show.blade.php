@@ -1,309 +1,142 @@
 @extends('dashboard.layout')
 
-@section('title', 'Détails du Devis #' . $quote->id)
+@section('title', 'Devis n° '.$quote->id)
+@section('page-title', 'Devis')
+
+@php
+    $label = fn ($v) => ucfirst(str_replace('_', ' ', $v));
+    $phone = preg_replace('/[^0-9]/', '', (string) $quote->phone);
+    // competitors arrive as one free-text box, stored in an array
+    $competitors = implode("\n", array_filter((array) $quote->competitors, fn ($c) => is_string($c) && trim($c) !== ''));
+@endphp
 
 @section('content')
-<div class="container-fluid">
-    
-    <!-- Header -->
-    <div class="row mb-4">
-        <div class="col-12">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <h1 class="h3 mb-0">Devis #{{ $quote->id }}</h1>
-                    <p class="text-muted mb-0">Reçu le {{ $quote->created_at->format('d/m/Y à H:i') }}</p>
-                </div>
-                <a href="{{ route('dashboard.quotes.index') }}" class="btn btn-outline-secondary">
-                    <i class="bi bi-arrow-left"></i> Retour
-                </a>
+    <x-admin.page-head :title="$quote->full_name" :subtitle="'Devis n° '.$quote->id.', reçu le '.$quote->created_at->format('d/m/Y à H:i')" :back="route('dashboard.quotes.index')">
+        <x-slot:meta>
+            <div class="chips mt-2">
+                <span class="badge bg-{{ $quote->status_color }}">{{ $quote->status_label }}</span>
+                <span class="badge bg-info">{{ $quote->project_type_label }}</span>
             </div>
-        </div>
-    </div>
-
-    @if(session('success'))
-        <div class="alert alert-success alert-dismissible fade show" role="alert">
-            <i class="bi bi-check-circle-fill me-2"></i>{{ session('success') }}
-            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-        </div>
-    @endif
+        </x-slot:meta>
+        <x-slot:actions>
+            <a href="mailto:{{ $quote->email }}" class="btn btn-outline-primary"><i class="bi bi-envelope" aria-hidden="true"></i>E-mail</a>
+            @if($phone)
+                <a href="https://wa.me/{{ $phone }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp" aria-hidden="true"></i>WhatsApp</a>
+                <a href="tel:{{ $quote->phone }}" class="btn btn-outline-secondary"><i class="bi bi-telephone" aria-hidden="true"></i>Appeler</a>
+            @endif
+        </x-slot:actions>
+    </x-admin.page-head>
 
     <div class="row g-3">
-        <!-- Informations principales -->
-        <div class="col-12 col-lg-8">
-            
-            <!-- Informations Client -->
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-person-circle text-primary me-2"></i>Informations Client</h5>
-                </div>
+        <div class="col-12 col-lg-8 d-grid gap-3 align-content-start">
+            <section class="card">
+                <div class="card-header"><h5><i class="bi bi-laptop" aria-hidden="true"></i>Le projet</h5></div>
                 <div class="card-body">
-                    <div class="row g-3">
-                        <div class="col-12 col-md-6">
-                            <label class="text-muted small">Nom Complet</label>
-                            <p class="mb-0 fw-bold">{{ $quote->full_name }}</p>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="text-muted small">Entreprise</label>
-                            <p class="mb-0">{{ $quote->company ?? 'Particulier' }}</p>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="text-muted small">Email</label>
-                            <p class="mb-0"><a href="mailto:{{ $quote->email }}">{{ $quote->email }}</a></p>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="text-muted small">Téléphone</label>
-                            <p class="mb-0"><a href="tel:{{ $quote->phone }}">{{ $quote->phone }}</a></p>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="text-muted small">Ville</label>
-                            <p class="mb-0">{{ $quote->city }}</p>
-                        </div>
-                        <div class="col-12 col-md-6">
-                            <label class="text-muted small">Pays</label>
-                            <p class="mb-0">{{ $quote->country }}</p>
-                        </div>
+                    <p class="prose mb-4">{{ $quote->project_description }}</p>
+                    <dl class="details">
+                        <dt>Type</dt><dd>{{ $quote->project_type_label }}</dd>
+                        <dt>Budget</dt><dd class="fw-semibold">{{ number_format($quote->budget_range, 0, ',', ' ') }} €</dd>
+                        <dt>Délai souhaité</dt><dd>{{ $quote->deadline_label }}</dd>
+                        <dt>Nombre de pages</dt><dd>{{ $quote->number_of_pages ?? 'Non précisé' }}</dd>
+                        @if($quote->has_existing_site)
+                            <dt>Site actuel</dt>
+                            <dd>@if($quote->existing_site_url)<a href="{{ $quote->existing_site_url }}" target="_blank" rel="noopener">{{ $quote->existing_site_url }}</a>@else Oui, sans adresse donnée @endif</dd>
+                        @endif
+                        @if($quote->need_content_writing || $quote->need_logo_design || $quote->need_hosting)
+                            <dt>Services en plus</dt>
+                            <dd class="chips">
+                                @if($quote->need_content_writing)<span class="badge bg-primary">Rédaction des contenus</span>@endif
+                                @if($quote->need_logo_design)<span class="badge bg-primary">Création du logo</span>@endif
+                                @if($quote->need_hosting)<span class="badge bg-primary">Hébergement</span>@endif
+                            </dd>
+                        @endif
+                    </dl>
+                </div>
+            </section>
+
+            @if(! empty($quote->features))
+                <section class="card">
+                    <div class="card-header"><h5><i class="bi bi-ui-checks" aria-hidden="true"></i>Fonctionnalités souhaitées</h5></div>
+                    <div class="card-body chips">
+                        @foreach($quote->features as $feature)<span class="badge bg-success">{{ $label($feature) }}</span>@endforeach
                     </div>
-                </div>
-            </div>
+                </section>
+            @endif
 
-            <!-- Détails du Projet -->
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-laptop text-success me-2"></i>Détails du Projet</h5>
-                </div>
-                <div class="card-body">
-                    <div class="mb-3">
-                        <label class="text-muted small">Type de Projet</label>
-                        <p class="mb-0">
-                            <span class="badge bg-info fs-6">{{ str_replace('_', ' ', ucfirst($quote->project_type)) }}</span>
-                        </p>
+            @if($quote->design_preferences || $quote->color_preferences || $quote->reference_sites || ! empty($quote->preferred_technologies) || $competitors)
+                <section class="card">
+                    <div class="card-header"><h5><i class="bi bi-palette" aria-hidden="true"></i>Goûts et références</h5></div>
+                    <div class="card-body">
+                        <dl class="details">
+                            @if($quote->design_preferences)<dt>Style</dt><dd>{{ $quote->design_preferences }}</dd>@endif
+                            @if($quote->color_preferences)<dt>Couleurs</dt><dd>{{ $quote->color_preferences }}</dd>@endif
+                            @if($quote->reference_sites)<dt>Sites de référence</dt><dd class="prose">{{ $quote->reference_sites }}</dd>@endif
+                            @if(! empty($quote->preferred_technologies))
+                                <dt>Technologies</dt>
+                                <dd class="chips">@foreach($quote->preferred_technologies as $tech)<span class="badge bg-secondary">{{ $tech }}</span>@endforeach</dd>
+                            @endif
+                            @if($competitors)<dt>Concurrents</dt><dd class="prose">{{ $competitors }}</dd>@endif
+                        </dl>
                     </div>
-                    <div class="mb-3">
-                        <label class="text-muted small">Description</label>
-                        <p class="mb-0" style="white-space: pre-line;">{{ $quote->project_description }}</p>
+                </section>
+            @endif
+
+            @if($quote->target_audience || $quote->additional_info)
+                <section class="card">
+                    <div class="card-header"><h5><i class="bi bi-chat-left-text" aria-hidden="true"></i>Autres précisions</h5></div>
+                    <div class="card-body">
+                        <dl class="details">
+                            @if($quote->target_audience)<dt>Public visé</dt><dd class="prose">{{ $quote->target_audience }}</dd>@endif
+                            @if($quote->additional_info)<dt>Informations</dt><dd class="prose">{{ $quote->additional_info }}</dd>@endif
+                        </dl>
                     </div>
-                    <div class="row">
-                        <div class="col-md-4 mb-3">
-                            <label class="text-muted small">Nombre de Pages</label>
-                            <p class="mb-0 fw-bold">{{ $quote->number_of_pages ?? 'Non spécifié' }}</p>
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label class="text-muted small">Budget</label>
-                            <p class="mb-0 fw-bold text-success">{{ number_format($quote->budget_range, 0, ',', ' ') }}€</p>
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label class="text-muted small">Délai Souhaité</label>
-                            <p class="mb-0 fw-bold text-warning">{{ str_replace('_', ' ', $quote->deadline) }}</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Fonctionnalités Souhaitées -->
-            @if($quote->features && count($quote->features) > 0)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-gear text-warning me-2"></i>Fonctionnalités Souhaitées</h5>
-                </div>
-                <div class="card-body">
-                    <div class="row">
-                        @foreach($quote->features as $feature)
-                            <div class="col-md-6 mb-2">
-                                <i class="bi bi-check-circle-fill text-success me-2"></i>{{ str_replace('_', ' ', ucfirst($feature)) }}
-                            </div>
-                        @endforeach
-                    </div>
-                </div>
-            </div>
+                </section>
             @endif
-
-            <!-- Site Existant -->
-            @if($quote->has_existing_site)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-globe text-info me-2"></i>Site Existant</h5>
-                </div>
-                <div class="card-body">
-                    <p class="mb-2"><strong>Le client a déjà un site web</strong></p>
-                    @if($quote->existing_site_url)
-                        <p class="mb-0">
-                            <a href="{{ $quote->existing_site_url }}" target="_blank" class="btn btn-sm btn-outline-primary">
-                                <i class="bi bi-box-arrow-up-right me-1"></i>Visiter le site
-                            </a>
-                        </p>
-                    @endif
-                </div>
-            </div>
-            @endif
-
-            <!-- Services Additionnels -->
-            @if($quote->need_content_writing || $quote->need_logo_design || $quote->need_hosting)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-plus-circle text-danger me-2"></i>Services Additionnels</h5>
-                </div>
-                <div class="card-body">
-                    @if($quote->need_content_writing)
-                        <p class="mb-2"><i class="bi bi-pencil-square text-primary me-2"></i>Rédaction de contenu requise</p>
-                    @endif
-                    @if($quote->need_logo_design)
-                        <p class="mb-2"><i class="bi bi-palette text-primary me-2"></i>Création de logo requise</p>
-                    @endif
-                    @if($quote->need_hosting)
-                        <p class="mb-0"><i class="bi bi-server text-primary me-2"></i>Hébergement web requis</p>
-                    @endif
-                </div>
-            </div>
-            @endif
-
-            <!-- Préférences Design -->
-            @if($quote->design_preferences || $quote->color_preferences || $quote->reference_sites)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-palette text-purple me-2"></i>Préférences Design</h5>
-                </div>
-                <div class="card-body">
-                    @if($quote->design_preferences)
-                        <div class="mb-3">
-                            <label class="text-muted small">Style Souhaité</label>
-                            <p class="mb-0">{{ $quote->design_preferences }}</p>
-                        </div>
-                    @endif
-                    @if($quote->color_preferences)
-                        <div class="mb-3">
-                            <label class="text-muted small">Couleurs Préférées</label>
-                            <p class="mb-0">{{ $quote->color_preferences }}</p>
-                        </div>
-                    @endif
-                    @if($quote->reference_sites)
-                        <div class="mb-0">
-                            <label class="text-muted small">Sites de Référence</label>
-                            <p class="mb-0" style="white-space: pre-line;">{{ $quote->reference_sites }}</p>
-                        </div>
-                    @endif
-                </div>
-            </div>
-            @endif
-
-            <!-- Technologies -->
-            @if($quote->preferred_technologies && count($quote->preferred_technologies) > 0)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-code-slash text-dark me-2"></i>Technologies Préférées</h5>
-                </div>
-                <div class="card-body">
-                    @foreach($quote->preferred_technologies as $tech)
-                        <span class="badge bg-secondary me-2 mb-2">{{ $tech }}</span>
-                    @endforeach
-                </div>
-            </div>
-            @endif
-
-            <!-- Public Cible -->
-            @if($quote->target_audience)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-people text-info me-2"></i>Public Cible</h5>
-                </div>
-                <div class="card-body">
-                    <p class="mb-0" style="white-space: pre-line;">{{ $quote->target_audience }}</p>
-                </div>
-            </div>
-            @endif
-
-            <!-- Informations Supplémentaires -->
-            @if($quote->additional_info)
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-chat-dots text-secondary me-2"></i>Informations Supplémentaires</h5>
-                </div>
-                <div class="card-body">
-                    <p class="mb-0" style="white-space: pre-line;">{{ $quote->additional_info }}</p>
-                </div>
-            </div>
-            @endif
-
         </div>
 
-        <!-- Sidebar - Actions et Statut -->
-        <div class="col-12 col-lg-4">
-            
-            <!-- Mise à jour du Statut -->
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-flag me-2"></i>Statut et Notes</h5>
-                </div>
+        <div class="col-12 col-lg-4 d-grid gap-3 align-content-start">
+            <section class="card">
+                <div class="card-header"><h5><i class="bi bi-flag" aria-hidden="true"></i>Suivi</h5></div>
                 <div class="card-body">
                     <form action="{{ route('dashboard.quotes.updateStatus', $quote) }}" method="POST">
                         @csrf
                         @method('PATCH')
-                        
                         <div class="mb-3">
-                            <label class="form-label">Statut Actuel</label>
-                            <select class="form-select" name="status">
-                                <option value="nouveau" {{ $quote->status == 'nouveau' ? 'selected' : '' }}>Nouveau</option>
-                                <option value="en_cours" {{ $quote->status == 'en_cours' ? 'selected' : '' }}>En Cours</option>
-                                <option value="devis_envoye" {{ $quote->status == 'devis_envoye' ? 'selected' : '' }}>Devis Envoyé</option>
-                                <option value="accepte" {{ $quote->status == 'accepte' ? 'selected' : '' }}>Accepté</option>
-                                <option value="refuse" {{ $quote->status == 'refuse' ? 'selected' : '' }}>Refusé</option>
-                                <option value="termine" {{ $quote->status == 'termine' ? 'selected' : '' }}>Terminé</option>
+                            <label for="status" class="form-label">Statut</label>
+                            <select class="form-select" id="status" name="status">
+                                @foreach(App\Models\Quote::STATUSES as $value => $text)
+                                    <option value="{{ $value }}" @selected($quote->status === $value)>{{ $text }}</option>
+                                @endforeach
                             </select>
                         </div>
-
                         <div class="mb-3">
-                            <label class="form-label">Notes Admin</label>
-                            <textarea class="form-control" name="admin_notes" rows="5" placeholder="Vos notes privées sur ce devis...">{{ $quote->admin_notes }}</textarea>
+                            <label for="admin_notes" class="form-label">Notes privées</label>
+                            <textarea class="form-control" id="admin_notes" name="admin_notes" rows="5" placeholder="Visibles par vous seul">{{ $quote->admin_notes }}</textarea>
                         </div>
-
-                        <button type="submit" class="btn btn-primary w-100">
-                            <i class="bi bi-save me-2"></i>Enregistrer
-                        </button>
+                        <button type="submit" class="btn btn-gradient w-100"><i class="bi bi-check-lg" aria-hidden="true"></i>Enregistrer le suivi</button>
                     </form>
                 </div>
-            </div>
+            </section>
 
-            <!-- Actions Rapides -->
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-lightning me-2"></i>Actions Rapides</h5>
-                </div>
+            <section class="card">
+                <div class="card-header"><h5><i class="bi bi-person" aria-hidden="true"></i>Client</h5></div>
                 <div class="card-body">
-                    <a href="mailto:{{ $quote->email }}" class="btn btn-outline-primary w-100 mb-2">
-                        <i class="bi bi-envelope me-2"></i>Envoyer un Email
-                    </a>
-                    <a href="tel:{{ $quote->phone }}" class="btn btn-outline-success w-100 mb-2">
-                        <i class="bi bi-telephone me-2"></i>Appeler
-                    </a>
-                    <a href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $quote->phone) }}" target="_blank" class="btn btn-outline-success w-100">
-                        <i class="bi bi-whatsapp me-2"></i>WhatsApp
-                    </a>
+                    <dl class="details">
+                        <dt>Nom</dt><dd>{{ $quote->full_name }}</dd>
+                        <dt>Entreprise</dt><dd>{{ $quote->company ?: 'Particulier' }}</dd>
+                        <dt>E-mail</dt><dd><a href="mailto:{{ $quote->email }}">{{ $quote->email }}</a></dd>
+                        <dt>Téléphone</dt><dd><a href="tel:{{ $quote->phone }}">{{ $quote->phone }}</a></dd>
+                        <dt>Ville</dt><dd>{{ collect([$quote->city, $quote->country])->filter()->implode(', ') ?: 'Non précisée' }}</dd>
+                        <dt>Mis à jour</dt><dd>{{ $quote->updated_at->format('d/m/Y à H:i') }}</dd>
+                    </dl>
                 </div>
-            </div>
+            </section>
 
-            <!-- Informations système -->
-            <div class="card border-0 shadow-sm">
-                <div class="card-header bg-white py-3">
-                    <h5 class="mb-0"><i class="bi bi-info-circle me-2"></i>Informations</h5>
-                </div>
-                <div class="card-body">
-                    <p class="mb-2">
-                        <small class="text-muted">Créé le:</small><br>
-                        <strong>{{ $quote->created_at->format('d/m/Y à H:i') }}</strong>
-                    </p>
-                    <p class="mb-0">
-                        <small class="text-muted">Dernière mise à jour:</small><br>
-                        <strong>{{ $quote->updated_at->format('d/m/Y à H:i') }}</strong>
-                    </p>
-                </div>
-            </div>
-
+            <form action="{{ route('dashboard.quotes.destroy', $quote) }}" method="POST" data-confirm="Supprimer définitivement cette demande de devis ?">
+                @csrf
+                @method('DELETE')
+                <button type="submit" class="btn btn-outline-danger w-100"><i class="bi bi-trash" aria-hidden="true"></i>Supprimer la demande</button>
+            </form>
         </div>
     </div>
-</div>
-
-<style>
-    .text-purple {
-        color: #764ba2;
-    }
-</style>
 @endsection

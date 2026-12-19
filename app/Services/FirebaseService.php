@@ -196,14 +196,9 @@ class FirebaseService
      */
     public function notifyQuoteStatusUpdate($quote, $oldStatus, $newStatus)
     {
-        $statusLabels = [
-            'nouveau' => 'Nouveau',
-            'en_cours' => 'En Cours',
-            'traite' => 'Traité',
-            'archive' => 'Archivé'
-        ];
+        $statusLabels = \App\Models\Quote::STATUSES;
         $title = '📋 Statut Devis Mis à Jour';
-        $body = "{$quote->name}: {$statusLabels[$oldStatus]} → {$statusLabels[$newStatus]}";
+        $body = "{$quote->full_name}: " . ($statusLabels[$oldStatus] ?? $oldStatus) . ' → ' . ($statusLabels[$newStatus] ?? $newStatus);
         $data = [
             'type' => 'quote_status_update',
             'quote_id' => (string)$quote->id,
@@ -218,13 +213,9 @@ class FirebaseService
      */
     public function notifyContactStatusUpdate($contact, $oldStatus, $newStatus)
     {
-        $statusLabels = [
-            'nouveau' => 'Nouveau',
-            'lu' => 'Lu',
-            'traite' => 'Traité'
-        ];
+        $statusLabels = \App\Models\Contact::STATUSES;
         $title = '✉️ Statut Message Mis à Jour';
-        $body = "{$contact->name}: {$statusLabels[$oldStatus]} → {$statusLabels[$newStatus]}";
+        $body = "{$contact->name}: " . ($statusLabels[$oldStatus] ?? $oldStatus) . ' → ' . ($statusLabels[$newStatus] ?? $newStatus);
         $data = [
             'type' => 'contact_status_update',
             'contact_id' => (string)$contact->id,
