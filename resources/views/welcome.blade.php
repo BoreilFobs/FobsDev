@@ -1,930 +1,195 @@
-@extends('layout')
+@extends('layouts.site')
+
+@php
+    $cv = asset('resume/Fobs.pdf');
+    $wa = 'https://wa.me/237690383299';
+    // Brand marks from Simple Icons, inlined so CSS can colour them; no file means a text mark.
+    $icon = function (string $slug) {
+        $file = public_path("media/icons/{$slug}.svg");
+        if (! is_file($file)) return '';
+        return preg_replace(['/ role="img"/', '/<title>.*?<\/title>/'], [' aria-hidden="true" focusable="false"', ''], file_get_contents($file));
+    };
+    $stack = [['PHP', 'php'], ['JavaScript', 'javascript'], ['Dart', 'dart'], ['HTML5', 'html5'], ['CSS3', 'css'], ['Laravel', 'laravel'], ['React', 'react'], ['Tailwind', 'tailwindcss'], ['Bootstrap', 'bootstrap'], ['Flutter', 'flutter'], ['Android', 'android'], ['MySQL', 'mysql'], ['Firebase', 'firebase'], ['Supabase', 'supabase'], ['Git', 'git']];
+    [$hero, $about, $roles, $skills, $services, $degrees, $contact] = [$t['hero'], $t['about'], $t['roles'], $t['skills'], $t['services'], $t['degrees'], $t['contact']];
+@endphp
+
 @section('content')
-    
-  <main class="main">
+{{-- 0. ACCUEIL --}}
+<section class="section active" id="accueil" data-slide aria-labelledby="home-title">
+  <div class="section-content home-content">
+    <p class="home-pre">{!! $hero['pre'] !!}</p>
+    <div class="glitch-wrap" data-text="BOREIL FOBASSO">
+      <h1 class="home-name" id="home-title">Boreil Fobasso</h1>
+    </div>
+    <p class="home-role">{!! $hero['role'] !!}</p>
+    <p class="home-type"><span class="prompt">fobs@dev:~$</span> stack <span data-type='["Laravel","React","Flutter","React Native","MySQL","Firebase"]'>Laravel</span><span class="caret" aria-hidden="true"></span></p>
+    <div class="home-cta">
+      <a class="btn-glow" href="#parcours" data-go="2" data-magnetic>{{ $hero['cta_path'] }}</a>
+      <a class="btn-outline-glow" href="#contact" data-go="6" data-magnetic>{{ $hero['cta_contact'] }}</a>
+    </div>
+    <div class="scroll-indicator" aria-hidden="true"><div class="scroll-line"></div>{{ $hero['scroll'] }}</div>
+  </div>
+</section>
 
-    <!-- Hero Section -->
-    <section id="hero" class="hero section">
-
-      <div class="background-elements">
-        <div class="bg-circle circle-1"></div>
-        <div class="bg-circle circle-2"></div>
+{{-- 1. PROFIL --}}
+<section class="section" id="profil" data-slide aria-labelledby="about-title">
+  <div class="section-content">
+    <div class="about-grid">
+      <div class="about-img-wrap" data-tilt>
+        <div class="about-img-frame">
+          <img src="{{ asset('media/img/fobasso-600.webp') }}" srcset="{{ asset('media/img/fobasso-600.webp') }} 600w, {{ asset('media/img/fobasso-1100.webp') }} 1100w" sizes="(max-width: 991px) 78vw, 320px" width="600" height="783" alt="{{ $about['photo'] }}" loading="lazy" decoding="async">
+        </div>
+        <div class="about-img-deco" aria-hidden="true"></div>
+        <div class="about-badge"><b>{{ $about['badge'][0] }}</b><span>{{ $about['badge'][1] }}</span></div>
       </div>
+      <div data-stagger>
+        <p class="section-label">{{ $about['label'] }}</p>
+        <h2 class="about-title" id="about-title">{!! $about['title'] !!}</h2>
+        <p class="about-desc">{{ $about['desc'] }}</p>
+        <dl class="about-facts">
+          @foreach ($about['facts'] as [$dt, $dd])
+            <div><dt>{{ $dt }}</dt><dd>{{ $dd }}</dd></div>
+          @endforeach
+        </dl>
+        <ul class="skill-pills" aria-label="{{ $about['pills'] }}">
+          @foreach (['Laravel', 'PHP', 'React.js', 'JavaScript', 'Flutter', 'React Native', 'MySQL', 'Firebase', 'Tailwind CSS', 'Git'] as $tech)
+            <li class="skill-pill">{{ $tech }}</li>
+          @endforeach
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
 
-      <div class="hero-content">
+{{-- 2. PARCOURS --}}
+<section class="section" id="parcours" data-slide aria-labelledby="roles-title">
+  <div class="section-content wrap">
+    <p class="section-label">{{ $roles['label'] }}</p>
+    <h2 class="section-title" id="roles-title">{!! $roles['title'] !!}</h2>
+    <div class="roles" data-stagger>
+      @foreach ($roles['items'] as $r)
+        <button class="role-card @if (! empty($r['current'])) role-card--now @endif" type="button" data-card data-tilt
+          data-title="{{ $r['name'] }}" data-org="{{ $r['org'] }}" data-desc="{{ $r['desc'] }}"
+          data-points="{{ json_encode($r['points'], JSON_UNESCAPED_UNICODE) }}" data-tags="{{ json_encode($r['tags'], JSON_UNESCAPED_UNICODE) }}">
+          <span class="role-top">
+            <span class="role-icon"><i class="bi {{ $r['icon'] }}" aria-hidden="true"></i></span>
+            <span class="role-org">@if (! empty($r['current']))<span class="role-now">{{ $roles['now'] }}</span>@endif{{ $r['org'] }}</span>
+          </span>
+          <span class="role-name">{{ $r['name'] }}</span>
+          <span class="role-line">{{ $r['line'] }}</span>
+          <span class="role-more"><i class="bi bi-plus-circle" aria-hidden="true"></i><span>{{ $roles['more'] }}</span></span>
+        </button>
+      @endforeach
+    </div>
+  </div>
+</section>
 
-        <div class="container">
-          <div class="row align-items-center">
-
-            <div class="col-lg-6" data-aos="fade-right" data-aos-delay="100">
-              <div class="hero-text">
-                <h1>Fobs<span class="accent-text">Dev</span></h1>
-                <h2>Boreil Fobasso</h2>
-                <p class="lead">Je suis <span class="typed" data-typed-items="Développeur Web, Développeur Mobile"></span></p>
-                <p class="description">Développeur web et mobile professionnel spécialisé dans la création de solutions digitales sur mesure pour entreprises et professionnels.</p>
-
-                <div class="hero-actions">
-                  <a href="#portfolio" class="btn btn-primary">Voir Mes Réalisations</a>
-                  <a href="/devis" class="btn btn-outline">Demander un Devis</a>
-                </div>
-
-                <div class="social-links">
-                    <a href="https://t.me/BoreilFobs"><i class="bi bi-telegram"></i></a>
-                    <a href="https://wa.me/+237671820738"><i class="bi bi-whatsapp"></i></a>
-                  <a href="https://www.github.com/BoreilFobs/"><i class="bi bi-github"></i></a>
-                  <a href="https://www.linkedin.com/in/boreil-fobs-0206b0307/"><i class="bi bi-linkedin"></i></a>
-                </div>
-              </div>
+{{-- 3. COMPÉTENCES --}}
+<section class="section" id="competences" data-slide aria-labelledby="skills-title">
+  <div class="section-content wrap">
+    <p class="section-label">{{ $skills['label'] }}</p>
+    <h2 class="section-title" id="skills-title">{!! $skills['title'] !!}</h2>
+    <div class="skills-grid">
+      <div>
+        <div class="stats-grid" data-stagger>
+          @foreach ($skills['stats'] as [$n, $suffix, $label])
+            <div class="stat-card"><div class="stat-num"><span data-count-to="{{ $n }}">{{ $n }}</span>{{ $suffix }}</div><div class="stat-label">{{ $label }}</div></div>
+          @endforeach
+        </div>
+        <div class="skills-bars">
+          @foreach ($skills['bars'] as [$label, $pct])
+            <div class="skill-bar-wrap">
+              <div class="skill-bar-label"><span>{{ $label }}</span><span>{{ $pct }}%</span></div>
+              <div class="skill-bar-track" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $pct }}" aria-label="{{ $label }}"><div class="skill-bar-fill" style="--w: {{ $pct / 100 }}" data-bar></div></div>
             </div>
-
-            <div class="col-lg-6" data-aos="fade-left" data-aos-delay="200">
-              <div class="hero-visual">
-                <div class="profile-container">
-                  <div class="profile-background"></div>
-                  <img src="assets/img/profile/Proile-main.png" alt="Boreil Fobasso" class="profile-image">
-                  <div class="floating-elements">
-                    <div class="floating-icon icon-1"><i class="bi bi-palette"></i></div>
-                    <div class="floating-icon icon-2"><i class="bi bi-code-slash"></i></div>
-                    <div class="floating-icon icon-3"><i class="bi bi-lightbulb"></i></div>
-                    <div class="floating-icon icon-4"><i class="bi bi-graph-up"></i></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-          </div>
+          @endforeach
         </div>
       </div>
+      <ul class="stack" aria-label="{{ $skills['stack'] }}" data-stagger>
+        @foreach ($stack as [$label, $slug])
+          <li class="tech">{!! $icon($slug) ?: '<span class="tech-mark" aria-hidden="true">'.e(mb_substr($label, 0, 2)).'</span>' !!}<span>{{ $label }}</span></li>
+        @endforeach
+      </ul>
+    </div>
+  </div>
+</section>
 
-    </section><!-- /Hero Section -->
-
-    <!-- About Section -->
-    <section id="about" class="about section">
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-
-        <div class="row">
-          <div class="col-lg-5" data-aos="zoom-in" data-aos-delay="200">
-            <div class="profile-card">
-              <div class="profile-header">
-                <div class="profile-image">
-                  <img src="assets/img/profile/profile2.png" alt="Photo de Profil" class="img-fluid">
-                </div>
-                <div class="profile-badge">
-                  <i class="bi bi-check-circle-fill"></i>
-                </div>
-              </div>
-
-              <div class="profile-content">
-                <h3>Boreil Fobasso</h3>
-                <p class="profession">Développeur Web &amp; Mobile, Créateur de Sites Web</p>
-
-                <div class="contact-links">
-                  <a href="mailto:contact@fobs.dev" class="contact-item">
-                    <i class="bi bi-envelope"></i>
-                    contact@fobs.dev
-                  </a>
-                  <a href="tel:+237671820738" class="contact-item">
-                    <i class="bi bi-phone"></i>
-                    +237 671 820 738
-                  </a>
-                  <a href="#" class="contact-item">
-                    <i class="bi bi-geo-alt"></i>
-                    Yaoundé, Cameroun
-                  </a>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-7" data-aos="fade-left" data-aos-delay="300">
-            <div class="about-content">
-              <div class="section-header">
-                <span class="badge-text">À Propos de Moi</span>
-                <h2>Passionné par la Création d'Expériences Digitales</h2>
-              </div>
-
-              <div class="description">
-
-                <p>Développeur web et mobile passionné, je crée des solutions digitales modernes et performantes adaptées à vos besoins. Mon engagement : qualité, innovation et respect de vos délais.</p>
-
-                <p>Mon expertise couvre la conception d'applications web et mobiles modernes, responsives et optimisées pour le référencement. Que vous soyez une petite entreprise, un artisan ou un professionnel indépendant, je crée votre présence digitale avec un design élégant et une excellente expérience utilisateur.</p>
-
-              </div>
-
-
-              <div class="stats-grid">
-                <div class="stat-item">
-                  <div class="stat-number">20+</div>
-                  <div class="stat-label">Sites Livrés</div>
-                </div>
-                <div class="stat-item">
-                  <div class="stat-number">—</div>
-                  <div class="stat-label">Délais selon projet</div>
-                </div>
-                <div class="stat-item">
-                  <div class="stat-number">100%</div>
-                  <div class="stat-label">Satisfaction Client</div>
-                </div>
-              </div>
-
-              <div class="details-grid">
-                <div class="detail-row">
-                    <div class="detail-item">
-                    <span class="detail-label">Spécialisation</span>
-                    <span class="detail-value">Développement Web &amp; Mobile</span>
-                  </div>
-                  <div class="detail-item">
-                    <span class="detail-label">Expérience</span>
-                    <span class="detail-value">3+ Ans</span>
-                  </div>
-                </div>
-                <div class="detail-row">
-                  <div class="detail-item">
-                    <span class="detail-label">Formation</span>
-                    <span class="detail-value">Ingénierie Logicielle</span>
-                  </div>
-                    <div class="detail-item">
-                    <span class="detail-label">Langues</span>
-                    <span class="detail-value">Français, Anglais</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="cta-section">
-                <a href="{{ asset('/resume/Fobs.pdf') }}" class="btn btn-primary" target="_blank" rel="noopener">
-                  <i class="bi bi-download"></i>
-                  Télécharger CV
-                </a>
-                <a href="https://wa.me/+237671820738" class="btn btn-outline">
-                  <i class="bi bi-chat-dots"></i>
-                  Discutons
-                </a>
-              </div>
-            </div>
-          </div>
+{{-- 4. SERVICES --}}
+<section class="section" id="services" data-slide aria-labelledby="services-title">
+  <div class="section-content wrap">
+    <p class="section-label">{{ $services['label'] }}</p>
+    <h2 class="section-title" id="services-title">{!! $services['title'] !!}</h2>
+    <div class="services-grid" data-stagger>
+      @foreach ($services['items'] as [$ic, $name, $desc])
+        <div class="service-card" data-tilt>
+          <div class="service-icon"><i class="bi {{ $ic }}" aria-hidden="true"></i></div>
+          <h3 class="service-name">{{ $name }}</h3>
+          <p class="service-desc">{{ $desc }}</p>
         </div>
+      @endforeach
+    </div>
+  </div>
+</section>
 
+{{-- 5. DIPLÔMES --}}
+<section class="section" id="diplomes" data-slide aria-labelledby="degrees-title">
+  <div class="section-content wrap wrap--wide">
+    <p class="section-label">{{ $degrees['label'] }}</p>
+    <h2 class="section-title" id="degrees-title">{!! $degrees['title'] !!}</h2>
+    <ol class="degrees" data-degrees data-stagger>
+      @foreach ($degrees['items'] as [$year, $name, $where, $kind])
+        <li class="degree">
+          <span class="degree-kind">{{ $kind }}</span>
+          <span class="degree-year">{{ $year }}</span>
+          <h3 class="degree-name">{{ $name }}</h3>
+          <span class="degree-where">{{ $where }}</span>
+        </li>
+      @endforeach
+    </ol>
+    <div class="degrees-foot">
+      <p>{{ $degrees['foot'] }}</p>
+      <a class="btn-glow" href="{{ $cv }}" download data-magnetic><i class="bi bi-download" aria-hidden="true"></i> {{ $degrees['cv'] }}</a>
+    </div>
+  </div>
+</section>
+
+{{-- 6. CONTACT --}}
+<section class="section" id="contact" data-slide aria-labelledby="contact-title">
+  <div class="section-content contact-wrap">
+    <p class="section-label">{{ $contact['label'] }}</p>
+    <h2 class="section-title" id="contact-title">{!! $contact['title'] !!}</h2>
+    <p class="contact-sub">{{ $contact['sub'] }}</p>
+    <a class="contact-email" href="mailto:contact@fobs.dev">contact@fobs.dev</a>
+    <p class="contact-lines">
+      <span>{{ $contact['phone'] }} <a href="tel:+237690383299">+237 690 383 299</a></span>
+      <span><a href="{{ $wa }}" rel="noopener">{{ $contact['wa'] }}</a></span>
+    </p>
+    <form class="contact-form" method="post" action="{{ route('contact.store') }}" data-contact data-msgs='@json($contact['msgs'])' novalidate>
+      @csrf
+      @php $f = $contact['fields']; @endphp
+      <div class="cf-row">
+        <label class="visually-hidden" for="c-name">{{ $f['name'][0] }}</label>
+        <input class="cf-field" id="c-name" name="name" type="text" placeholder="{{ $f['name'][1] }}" autocomplete="name" required maxlength="255" value="{{ old('name') }}">
+        <label class="visually-hidden" for="c-email">{{ $f['email'][0] }}</label>
+        <input class="cf-field" id="c-email" name="email" type="email" placeholder="{{ $f['email'][1] }}" autocomplete="email" inputmode="email" required maxlength="255" value="{{ old('email') }}">
       </div>
-
-    </section><!-- /About Section -->
-
-    <!-- Stats Section -->
-    {{-- <section id="stats" class="stats section light-background">
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-
-        <div class="row justify-content-center">
-          <div class="col-lg-10">
-            <div class="stats-wrapper">
-              <div class="stats-item" data-aos="zoom-in" data-aos-delay="150">
-                <div class="icon-wrapper">
-                  <i class="bi bi-emoji-smile"></i>
-                </div>
-                <span data-purecounter-start="0" data-purecounter-end="232" data-purecounter-duration="1" class="purecounter"></span>
-                <p>Happy Clients</p>
-              </div><!-- End Stats Item -->
-
-              <div class="stats-item" data-aos="zoom-in" data-aos-delay="200">
-                <div class="icon-wrapper">
-                  <i class="bi bi-journal-richtext"></i>
-                </div>
-                <span data-purecounter-start="0" data-purecounter-end="521" data-purecounter-duration="1" class="purecounter"></span>
-                <p>Projects</p>
-              </div><!-- End Stats Item -->
-
-              <div class="stats-item" data-aos="zoom-in" data-aos-delay="250">
-                <div class="icon-wrapper">
-                  <i class="bi bi-headset"></i>
-                </div>
-                <span data-purecounter-start="0" data-purecounter-end="1463" data-purecounter-duration="1" class="purecounter"></span>
-                <p>Hours Of Support</p>
-              </div><!-- End Stats Item -->
-
-              <div class="stats-item" data-aos="zoom-in" data-aos-delay="300">
-                <div class="icon-wrapper">
-                  <i class="bi bi-people"></i>
-                </div>
-                <span data-purecounter-start="0" data-purecounter-end="15" data-purecounter-duration="1" class="purecounter"></span>
-                <p>Hard Workers</p>
-              </div><!-- End Stats Item -->
-            </div>
-          </div>
-        </div>
-
+      <label class="visually-hidden" for="c-subject">{{ $f['subject'][0] }}</label>
+      <input class="cf-field" id="c-subject" name="subject" type="text" placeholder="{{ $f['subject'][1] }}" required maxlength="255" value="{{ old('subject') }}">
+      <label class="visually-hidden" for="c-message">{{ $f['message'][0] }}</label>
+      <textarea class="cf-field" id="c-message" name="message" placeholder="{{ $f['message'][1] }}" required maxlength="5000">{{ old('message') }}</textarea>
+      <div class="cf-foot">
+        <button class="btn-glow" type="submit" data-magnetic>{{ $contact['send'] }} <i class="bi bi-send-fill" aria-hidden="true"></i></button>
+        <p class="cf-status" role="status" data-status @if (session('success')) data-state="ok" @elseif ($errors->any()) data-state="error" @endif>@if (session('success')){{ $contact['msgs']['sent'] }}@elseif ($errors->any()){{ $contact['msgs']['form'] }}@endif</p>
       </div>
-
-    </section><!-- /Stats Section --> --}}
-
-    <!-- Skills Section -->
-    <section id="skills" class="skills section">
-
-      <!-- Section Title -->
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Compétences</h2>
-        <p>Mon expertise technique couvre le développement front-end et back-end, me permettant de créer des sites web professionnels performants et élégants. Je maîtrise les technologies modernes pour vous offrir une présence en ligne de qualité supérieure, livrée selon des délais adaptés à vos besoins spécifiques.</p>
-      </div><!-- End Section Title -->
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-
-        <div class="row">
-          <div class="col-lg-6">
-            <div class="skills-category" data-aos="fade-up" data-aos-delay="200">
-              <h3>Développement Front-end</h3>
-              <div class="skills-animation">
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <h4>HTML/CSS/Javascript</h4>
-                    <span class="skill-percentage">95%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="95" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                  <div class="skill-tooltip">Maîtrise expert de HTML5 sémantique et CSS3 moderne</div>
-                </div>
-
-                
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <h4>React</h4>
-                    <span class="skill-percentage">80%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="80" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                  <div class="skill-tooltip">Expérience avec React hooks, gestion d'état et architecture composants</div>
-                </div>
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <h4>Design Responsive</h4>
-                    <span class="skill-percentage">90%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="90" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                  <div class="skill-tooltip">Sites optimisés pour tous les appareils (mobile, tablette, desktop)</div>
-                </div>
-
-              </div>
-            </div><!-- End Frontend Skills -->
-          </div>
-
-          <div class="col-lg-6">
-            <div class="skills-category" data-aos="fade-up" data-aos-delay="300">
-              <h3>Développement Back-end</h3>
-              <div class="skills-animation">
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <h4>PHP</h4>
-                    <span class="skill-percentage">85%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="85" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                <div class="skill-tooltip">
-                    Développement backend et intégration API avec PHP.
-                </div>
-                </div>
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <h4>Laravel</h4>
-                    <span class="skill-percentage">85%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="85" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                  <div class="skill-tooltip">Développement PHP côté serveur avec Laravel et APIs REST</div>
-                </div>
-
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between align-items-center">
-                    <h4>SEO & Performance</h4>
-                    <span class="skill-percentage">88%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="88" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                  <div class="skill-tooltip">Optimisation pour les moteurs de recherche et performances web</div>
-                </div>
-              </div>
-            </div><!-- End Backend Skills -->
-          </div>
-        </div>
-
-      </div>
-
-    </section><!-- /Skills Section -->
-
-    <!-- Resume Section -->
-    <section id="resume" class="resume section">
-
-      <!-- Section Title -->
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Parcours</h2>
-        <p>Si vous voulez des résultats, il faut s'investir. Pas de raccourcis, pas d'excuses—juste des compétences, du dévouement et une volonté inébranlable de livrer. La médiocrité n'a pas sa place ici.</p>
-      </div><!-- End Section Title -->
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-
-        <div class="row gy-4">
-          <!-- Left column with summary and contact -->
-          <div class="col-lg-4">
-            <div class="resume-side" data-aos="fade-right" data-aos-delay="100">
-              <div class="profile-img mb-4">
-                <img src="assets/img/profile/profile1.jpg" alt="Profil" class="img-fluid rounded">
-              </div>
-
-              <h3>Résumé Professionnel</h3>
-              <p>
-                Développeur Web et Mobile créatif et minutieux, spécialisé en Laravel, React.js, JavaScript et React Native. Expérimenté dans la création d'applications responsives centrées sur l'utilisateur avec un code propre et une UX/UI intuitive. Passionné par la résolution de problèmes réels et désireux de collaborer sur des projets à fort impact.
-            </p>
-              <h3 class="mt-4">Informations de Contact</h3>
-              <ul class="contact-info list-unstyled">
-                <li><i class="bi bi-geo-alt"></i> Yaounde, Cameroon</li>
-                <li><i class="bi bi-envelope"></i> contact@fobs.dev</li>
-                <li><i class="bi bi-phone"></i> +237 671 820 738</li>
-                <li><i class="bi bi-linkedin"></i>Boreil Fobs </li>
-              </ul>
-
-              <div class="skills-animation mt-4">
-                <h3>Compétences Techniques</h3>
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between">
-                    <span>Développement Web</span>
-                    <span>95%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="95" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                </div>
-
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between">
-                    <span>Développement Mobile</span>
-                    <span>75%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="75" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                </div>
-
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between">
-                    <span>Enseignement</span>
-                    <span>80%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="80" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                </div>
-
-                <div class="skill-item">
-                  <div class="d-flex justify-content-between">
-                    <span>Gestion de Projet</span>
-                    <span>80%</span>
-                  </div>
-                  <div class="progress">
-                    <div class="progress-bar" role="progressbar" aria-valuenow="80" aria-valuemin="0" aria-valuemax="100"></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Right column with experience and education -->
-          <div class="col-lg-8 ps-4 ps-lg-5">
-            <!-- Experience Section -->
-            <div class="resume-section" data-aos="fade-up">
-              <h3><i class="bi bi-briefcase me-2"></i>Expérience Professionnelle</h3>
-
-              <div class="resume-item">
-                <h4>DÉVELOPPEUR WEB FREELANCE</h4> 
-                {{-- <h5>2022 - Present</h5> --}}
-                {{-- <p class="company"><i class="bi bi-building"></i> Tech Innovations Inc.</p> --}}
-                <ul>
-                  <li>Développeur Web Freelance avec une expérience pratique dans la création de sites web et d'applications personnalisés pour les particuliers et les entreprises.</li>
-                  <li>Compétent dans la livraison de solutions sur mesure et la gestion complète du cycle de vie des projets.</li>
-                  <li>Engagement envers la satisfaction client grâce à un design responsive et un code propre et efficace.</li>
-
-                </ul>
-              </div>
-
-              <div class="resume-item">
-                <h4>Développeur Assistant</h4>
-                {{-- <h5>2019 - 2022</h5> --}}
-                {{-- <p class="company"><i class="bi bi-building"></i> Digital Solutions Corp.</p> --}}
-                <ul>
-                  <li>Développeur Web et Mobile Assistant sur EDUCAM, une plateforme de révision GCE.</li>
-                  <li>Contribution à la conception et au développement d'applications web et Android.</li>
-                  <li>Collaboration avec une équipe pour implémenter des fonctionnalités améliorant l'expérience d'apprentissage des étudiants.</li>
-                  <li>Assurance d'un design responsive, d'une navigation fluide et d'une accessibilité du contenu sur tous les appareils.</li>
-
-                </ul>
-              </div>
-              <div class="resume-item">
-                  <h4>Développeur Logiciel Indépendant</h4>
-                  {{-- <h5>2019 - 2022</h5> --}}
-                  {{-- <p class="company"><i class="bi bi-building"></i> Digital Solutions Corp.</p> --}}
-                  <ul>
-                    <li>Développeur Web indépendant axé sur la résolution de problèmes réels à travers le code.</li>
-                    <li>Développement de projets personnels incluant un système de gestion scolaire complet et une solution logicielle de tontines communautaires.</li>
-                    <li>Expérience dans la création d'applications full-stack de zéro avec un accent sur l'utilisabilité, l'efficacité et l'impact réel.</li>
-      
-                  </ul>
-                </div>
-              </div>
-
-            <!-- Education Section -->
-            <div class="resume-section" data-aos="fade-up" data-aos-delay="100">
-              <h3><i class="bi bi-mortarboard me-2"></i>Formation</h3>
-
-              <div class="resume-item">
-                <h4>HND en Génie Logiciel</h4>
-                <h5>2024 - 2025</h5>
-                <p class="company"><i class="bi bi-building"></i> Institut Supérieur Azimut</p>
-                <p>Actuellement en 2ème année de formation en Génie Logiciel à l'Institut Azimut pour l'année académique 2024-2025.</p>
-              </div>
-
-              <div class="resume-item">
-                <h4>GCE Advanced Level en Sciences</h4>
-                <h5>2022-2023</h5>
-                <p class="company"><i class="bi bi-building"></i> GBHS Yaoundé</p>
-                <p>Études de niveau avancé en sciences complétées au Lycée Bilingue de Yaoundé.</p>
-              </div>
-            </div>
-
-            <!-- Certifications Section -->
-            <div class="resume-section" data-aos="fade-up" data-aos-delay="200">
-              <h3><i class="bi bi-award me-2"></i>Certifications</h3>
-
-              <div class="resume-item">
-                <h4>Certification W3Schools HTML et CSS</h4>
-                <h5>2023</h5>
-              </div>
-
-              <div class="resume-item">
-                <h4>Certification W3Schools SQL</h4>
-                <h5>2024</h5>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-
-      </div>
-
-    </section><!-- /Resume Section -->
-
-    <!-- Portfolio Section -->
-    <section id="portfolio" class="portfolio section">
-
-      <!-- Section Title -->
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Portfolio</h2>
-        <p>Découvrez une sélection de sites web professionnels que j'ai créés pour mes clients en Europe. Chaque projet démontre mon engagement envers la qualité, la créativité et des délais adaptés. Des designs élégants aux expériences utilisateurs intuitives, mon portfolio illustre la diversité des solutions que j'apporte à chaque collaboration.</p>
-      </div><!-- End Section Title -->
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-
-        <div class="isotope-layout" data-default-filter="*" data-layout="masonry" data-sort="original-order">
-
-          <div class="row">
-            <div class="col-lg-3 filter-sidebar">
-              <div class="filters-wrapper" data-aos="fade-right" data-aos-delay="150">
-                <ul class="portfolio-filters isotope-filters">
-                  <li data-filter="*" class="filter-active">Tous les Projets</li>
-                  {{-- <li data-filter=".filter-photography">Photography</li>
-                  <li data-filter=".filter-design">Design</li>
-                  <li data-filter=".filter-automotive">Automotive</li>
-                  <li data-filter=".filter-nature">Nature</li> --}}
-                </ul>
-              </div>
-            </div>
-
-            <div class="col-lg-9">
-              <div class="row gy-4 portfolio-container isotope-container" data-aos="fade-up" data-aos-delay="200">
-                @forelse($portfolioItems as $item)
-                  <div class="col-lg-6 col-md-6 portfolio-item isotope-item">
-                    <a href="{{ route('portfolio.show', $item->slug) }}">
-                      <div class="portfolio-wrap">
-                        <img src="{{ asset($item->main_image) }}" class="img-fluid" alt="{{ $item->title }}" loading="lazy">
-                        <div class="portfolio-info">
-                          <div class="content">
-                            <span class="category">{{ $item->category }}</span>
-                            <h4>{{ $item->title }}</h4>
-                            <div class="portfolio-links">
-                              <a href="{{ asset($item->main_image) }}" class="glightbox" title="{{ $item->title }}"><i class="bi bi-plus-lg"></i></a>
-                              <a href="{{ route('portfolio.show', $item->slug) }}" title="More Details"><i class="bi bi-arrow-right"></i></a>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </a>
-                  </div>
-                @empty
-                  <div class="col-12">
-                    <p class="text-center">Aucun projet disponible pour le moment.</p>
-                  </div>
-                @endforelse
-              </div><!-- End Portfolio Container -->
-            </div>
-          </div>
-
-        </div>
-
-      </div>
-
-    </section><!-- /Portfolio Section -->
-
-    <!-- Services Section -->
-    <section id="services" class="services section">
-
-      <!-- Section Title -->
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Services</h2>
-        <p>Découvrez ma gamme de services conçus pour propulser votre entreprise et renforcer votre présence digitale. De la création de sites web professionnels aux solutions web et mobiles sur mesure, j'interviens en Français et en Anglais. Les délais sont adaptés à chaque projet.</p>
-      </div><!-- End Section Title -->
-
-      <div class="container" data-aos="fade-up" data-aos-delay="100">
-
-        <div class="service-header">
-          <div class="row align-items-center">
-            <div class="col-lg-8 col-md-12">
-              <div class="service-intro">
-                <h2 class="service-heading">
-                  <div>Solutions Digitales</div>
-                  <div><span>Professionnelles</span></div>
-                </h2>
-              </div>
-            </div>
-            <div class="col-lg-4 col-md-12">
-              <div class="service-summary">
-                <p>
-                  J'intègre des stratégies innovantes, des approches créatives et les dernières technologies pour créer des expériences digitales exceptionnelles qui engagent votre audience et font croître votre activité.
-                </p>
-                <a href="#services" class="service-btn">
-                  Voir Tous les Services
-                  <i class="bi bi-arrow-right"></i>
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="row justify-content-center">
-          <div class="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay="100">
-            <div class="service-card position-relative z-1">
-              <div class="service-icon">
-                <i class="bi bi-laptop"></i>
-              </div>
-              <a href="#" class="card-action d-flex align-items-center justify-content-center rounded-circle">
-                <i class="bi bi-arrow-up-right"></i>
-              </a>
-              <h3>
-                <a href="#">
-                  Sites Web <span>Professionnels</span>
-                </a>
-              </h3>
-              <p>
-                Création de sites web élégants et performants, avec un design moderne, responsive et optimisé SEO pour maximiser votre visibilité en ligne. Délais adaptés selon la complexité du projet.
-              </p>
-            </div>
-          </div>
-          <div class="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay="200">
-            <div class="service-card position-relative z-1">
-              <div class="service-icon">
-                <i class="bi bi-palette"></i>
-              </div>
-              <a href="#" class="card-action d-flex align-items-center justify-content-center rounded-circle">
-                <i class="bi bi-arrow-up-right"></i>
-              </a>
-              <h3>
-                <a href="#">
-                  Design <span>Sur Mesure</span>
-                </a>
-              </h3>
-              <p>
-                Conception d'interfaces uniques et attrayantes adaptées à votre identité de marque. Design personnalisé pour vous démarquer de la concurrence.
-              </p>
-            </div>
-          </div>
-          <div class="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay="300">
-            <div class="service-card position-relative z-1">
-              <div class="service-icon">
-                <i class="bi bi-graph-up"></i>
-              </div>
-              <a href="#" class="card-action d-flex align-items-center justify-content-center rounded-circle">
-                <i class="bi bi-arrow-up-right"></i>
-              </a>
-              <h3>
-                <a href="#">
-                  Optimisation <span>SEO</span>
-                </a>
-              </h3>
-              <p>
-                Référencement naturel optimisé pour améliorer votre positionnement sur Google. Votre site sera visible par vos clients potentiels.
-              </p>
-            </div>
-          </div>
-          <div class="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay="100">
-            <div class="service-card position-relative z-1">
-              <div class="service-icon">
-                <i class="bi bi-phone"></i>
-              </div>
-              <a href="#" class="card-action d-flex align-items-center justify-content-center rounded-circle">
-                <i class="bi bi-arrow-up-right"></i>
-              </a>
-              <h3>
-                <a href="#">
-                  Design <span>Responsive</span>
-                </a>
-              </h3>
-              <p>
-                Sites parfaitement adaptés à tous les écrans (mobile, tablette, desktop). Garantie d'une expérience utilisateur optimale sur tous les appareils.
-              </p>
-            </div>
-          </div>
-          <div class="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay="200">
-            <div class="service-card position-relative z-1">
-              <div class="service-icon">
-                <i class="bi bi-speedometer2"></i>
-              </div>
-              <a href="#" class="card-action d-flex align-items-center justify-content-center rounded-circle">
-                <i class="bi bi-arrow-up-right"></i>
-              </a>
-              <h3>
-                <a href="#">
-                  Livraison <span>Adaptée</span>
-                </a>
-              </h3>
-              <p>
-                Délais de livraison adaptés selon la nature et la complexité du projet. Nous définissons un planning réaliste et clair dès le début.
-              </p>
-            </div>
-          </div>
-          <div class="col-lg-4 col-md-6" data-aos="fade-up" data-aos-delay="300">
-            <div class="service-card position-relative z-1">
-              <div class="service-icon">
-                <i class="bi bi-headset"></i>
-              </div>
-              <a href="#" class="card-action d-flex align-items-center justify-content-center rounded-circle">
-                <i class="bi bi-arrow-up-right"></i>
-              </a>
-              <h3>
-                <a href="#">
-                  Support & <span>Maintenance</span>
-                </a>
-              </h3>
-              <p>
-                Accompagnement continu et maintenance de votre site. Support technique disponible pour assurer le bon fonctionnement de votre présence en ligne.
-              </p>
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-    </section><!-- /Services Section -->
-
-    <!-- Testimonials Section -->
-    <section id="testimonials" class="testimonials section light-background">
-
-      <!-- Section Title -->
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Témoignages</h2>
-        <p>Découvrez ce que mes clients disent de leur expérience avec moi—des retours authentiques sur les résultats, le professionnalisme et l'impact de mes services de développement web et mobile.</p>
-      </div><!-- End Section Title -->
-
-      <div class="container">
-
-        <div class="testimonial-masonry">
-
-          <div class="testimonial-item" data-aos="fade-up">
-            <div class="testimonial-content">
-              <div class="quote-pattern">
-                <i class="bi bi-quote"></i>
-              </div>
-              <p>Boreil a créé un site web magnifique pour mon restaurant rapidement. Le design est moderne et nos réservations en ligne ont augmenté de 40%. Service excellent!</p>
-              <div class="client-info">
-                <div class="client-image">
-                  <img src="https://images.unsplash.com/photo-1519125323398-675f0ddb6308?auto=format&fit=facearea&w=96&h=96&facepad=2" alt="Client">
-                </div>
-                <div class="client-details">
-                  <h3>Marco Rossi</h3>
-                  <span class="position">Propriétaire Restaurant, Rome</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {{-- <div class="testimonial-item highlight" data-aos="fade-up" data-aos-delay="100">
-            <div class="testimonial-content">
-              <div class="quote-pattern">
-                <i class="bi bi-quote"></i>
-              </div>
-              <p>Boreil’s mobile app for our community project was intuitive and reliable. He listened to our needs and delivered beyond expectations.</p>
-              <div class="client-info">
-                <div class="client-image">
-                  <img src="https://images.unsplash.com/photo-1508214751196-bcfd4ca60f91?auto=format&fit=facearea&w=96&h=96&facepad=2" alt="Client">
-                </div>
-                <div class="client-details">
-                  <h3>Jean-Paul Mbarga</h3>
-                  <span class="position">Community Leader, Cameroon</span>
-                </div>
-              </div>
-            </div>
-          </div> --}}
-
-          {{-- <div class="testimonial-item" data-aos="fade-up" data-aos-delay="200">
-            <div class="testimonial-content">
-              <div class="quote-pattern">
-                <i class="bi bi-quote"></i>
-              </div>
-              <p>His dedication and technical skills made our education platform a success. Students found the app easy to use and engaging.</p>
-              <div class="client-info">
-                <div class="client-image">
-                  <img src="https://images.unsplash.com/photo-1529626455594-4ff0802cfb7e?auto=format&fit=facearea&w=96&h=96&facepad=2" alt="Client">
-                </div>
-                <div class="client-details">
-                  <h3>Clarisse Tchoumba</h3>
-                  <span class="position">Educator, Cameroon</span>
-                </div>
-              </div>
-            </div>
-          </div> --}}
-
-          <div class="testimonial-item" data-aos="fade-up" data-aos-delay="300">
-            <div class="testimonial-content">
-              <div class="quote-pattern">
-                <i class="bi bi-quote"></i>
-              </div>
-              <p>Professionnel, créatif et toujours disponible. Mon site web pour mon studio de photographie est exactement ce que je voulais. Je recommande vivement!</p>
-              <div class="client-info">
-                <div class="client-image">
-                  <img src="https://images.unsplash.com/photo-1463453091185-61582044d556?auto=format&fit=facearea&w=96&h=96&facepad=2" alt="Client">
-                </div>
-                <div class="client-details">
-                  <h3>Sophia Bianchi</h3>
-                  <span class="position">Photographe, Milan</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {{-- <div class="testimonial-item highlight" data-aos="fade-up" data-aos-delay="400">
-            <div class="testimonial-content">
-              <div class="quote-pattern">
-                <i class="bi bi-quote"></i>
-              </div>
-              <p>His mentorship helped me grow as a junior developer. I learned best practices and gained confidence in my coding skills.</p>
-              <div class="client-info">
-                <div class="client-image">
-                  <img src="https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=facearea&w=96&h=96&facepad=2" alt="Client">
-                </div>
-                <div class="client-details">
-                  <h3>Fatoumata Diop</h3>
-                  <span class="position">Junior Developer, Senegal</span>
-                </div>
-              </div>
-            </div>
-          </div> --}}
-
-          <div class="testimonial-item" data-aos="fade-up" data-aos-delay="500">
-            <div class="testimonial-content">
-              <div class="quote-pattern">
-                <i class="bi bi-quote"></i>
-              </div>
-              <p>Excellent travail! Le site pour mon cabinet d'avocats reflète parfaitement notre professionnalisme. Livraison rapide et communication impeccable.</p>
-              <div class="client-info">
-                <div class="client-image">
-                  <img src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=facearea&w=96&h=96&facepad=2" alt="Client">
-                </div>
-                <div class="client-details">
-                  <h3>Alessandro Ferrari</h3>
-                  <span class="position">Avocat, Florence</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-      </div>
-
-    </section><!-- /Testimonials Section -->
-
-    <!-- Contact Section -->
-    <section id="contact" class="contact section">
-
-      <!-- Section Title -->
-      <div class="container section-title" data-aos="fade-up">
-        <h2>Contact</h2>
-        <p>Si vous souhaitez discuter d'un projet, collaborer, ou simplement dire bonjour, n'hésitez pas à me contacter via le formulaire ci-dessous ou par mes coordonnées. J'ai hâte d'échanger avec vous!</p></div><!-- End Section Title -->
-
-      <div class="container">
-
-        <div class="row g-4 g-lg-5">
-          <div class="col-lg-5">
-            <div class="info-box">
-              <h3>Informations de Contact</h3>
-                <p>Si vous avez un projet en tête, souhaitez collaborer, ou simplement dire bonjour, n'hésitez pas à me contacter via les coordonnées ci-dessous.</p>
-
-              <div class="info-item">
-                <div class="icon-box">
-                  <i class="bi bi-geo-alt"></i>
-                </div>
-                <div class="content">
-                  <h4>Notre Localisation</h4>
-                  <p>Yaounde</p>
-                  <p>Cameroun</p>
-                </div>
-              </div>
-
-              <div class="info-item">
-                <div class="icon-box">
-                  <i class="bi bi-telephone"></i>
-                </div>
-                <div class="content">
-                  <h4>Numéro de Téléphone</h4>
-                  <p>+237 671 820 738</p>
-                  {{-- <p>+1 6678 254445 41</p> --}}
-                </div>
-              </div>
-
-              <div class="info-item">
-                <div class="icon-box">
-                  <i class="bi bi-envelope"></i>
-                </div>
-                <div class="content">
-                  <h4>Adresse Email</h4>
-                  <p>contact@fobs.dev</p>
-                  {{-- <p>contact@example.com</p> --}}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="col-lg-7">
-            <div class="contact-form">
-              <h3>Entrer en Contact</h3>
-                <p>Si vous avez des questions, des idées de projets, ou souhaitez simplement échanger, veuillez remplir le formulaire ci-dessous. J'ai hâte de vous lire!</p>
-
-              @if(session('success'))
-                <div class="alert alert-success">
-                  {{ session('success') }}
-                </div>
-              @endif
-
-              @if($errors->any())
-                <div class="alert alert-danger">
-                  <ul class="mb-0">
-                    @foreach($errors->all() as $error)
-                      <li>{{ $error }}</li>
-                    @endforeach
-                  </ul>
-                </div>
-              @endif
-
-              <form action="{{ route('contact.store') }}" method="POST" class="php-email-form">
-                @csrf
-                <div class="row gy-4">
-
-                  <div class="col-md-6">
-                    <input type="text" name="name" class="form-control" placeholder="Votre Nom" value="{{ old('name') }}" required>
-                  </div>
-
-                  <div class="col-md-6 ">
-                    <input type="email" class="form-control" name="email" placeholder="Votre Email" value="{{ old('email') }}" required>
-                  </div>
-
-                  <div class="col-12">
-                    <input type="text" class="form-control" name="subject" placeholder="Sujet" value="{{ old('subject') }}" required>
-                  </div>
-
-                  <div class="col-12">
-                    <textarea class="form-control" name="message" rows="6" placeholder="Message" required>{{ old('message') }}</textarea>
-                  </div>
-
-                  <div class="col-12 text-center">
-                    <div class="loading" style="display: none;">Envoi en cours...</div>
-                    <div class="error-message" style="display: none;"></div>
-                    <div class="sent-message" style="display: none;">Votre message a été envoyé. Merci !</div>
-
-                    <button type="submit" class="btn">Envoyer le Message</button>
-                  </div>
-
-                </div>
-              </form>
-
-            </div>
-          </div>
-
-        </div>
-
-      </div>
-
-    </section><!-- /Contact Section -->
-
-  </main>
+    </form>
+    <div class="socials">
+      <a href="https://github.com/BoreilFobs" class="social-btn" rel="noopener" aria-label="GitHub"><i class="bi bi-github" aria-hidden="true"></i></a>
+      <a href="https://www.linkedin.com/in/boreil-fobs-0206b0307/" class="social-btn" rel="noopener" aria-label="LinkedIn"><i class="bi bi-linkedin" aria-hidden="true"></i></a>
+      <a href="{{ $wa }}" class="social-btn" rel="noopener" aria-label="WhatsApp"><i class="bi bi-whatsapp" aria-hidden="true"></i></a>
+      <a href="https://x.com/BoreilFobs" class="social-btn" rel="noopener" aria-label="X"><i class="bi bi-twitter-x" aria-hidden="true"></i></a>
+      <a href="https://www.instagram.com/fobsdev/" class="social-btn" rel="noopener" aria-label="Instagram"><i class="bi bi-instagram" aria-hidden="true"></i></a>
+    </div>
+    <p class="foot-note">© {{ date('Y') }} {{ $contact['foot'] }}</p>
+  </div>
+</section>
 @endsection

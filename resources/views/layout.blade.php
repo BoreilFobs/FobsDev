@@ -76,7 +76,7 @@
       "addressCountry": "CM"
     },
     "email": "contact@fobs.dev",
-    "telephone": "+237 671 820 738"
+    "telephone": "+237 690 383 299"
   }
   </script>
   
@@ -89,7 +89,7 @@
     "url": "{{ url('/') }}",
     "logo": "{{ asset('assets/img/profile/Proile-main.png') }}",
     "image": "{{ asset('assets/img/profile/Proile-main.png') }}",
-    "telephone": "+237 671 820 738",
+    "telephone": "+237 690 383 299",
     "email": "contact@fobs.dev",
     "address": {
       "@type": "PostalAddress",
@@ -187,7 +187,7 @@
         <a href="https://x.com/BoreilFobs" class="twitter"><i class="bi bi-twitter-x"></i></a>
         <a href="https://facebook.com/" class="facebook"><i class="bi bi-facebook"></i></a>
         <a href="https://www.instagram.com/fobsdev/" class="instagram"><i class="bi bi-instagram"></i></a>
-        <a href="https://wa.me/+237671820738 class="whatsapp"><i class="bi bi-whatsapp"></i></a>
+        <a href="https://wa.me/237690383299" class="whatsapp"><i class="bi bi-whatsapp"></i></a>
         <a href="https://www.linkedin.com/" class="linkedin"><i class="bi bi-linkedin"></i></a>
       </div>
 

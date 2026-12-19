@@ -3,13 +3,15 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use App\Models\PortfolioItem;
 
 class HomeController extends Controller
 {
-    public function index()
+    // French at /, English at /en; the head script sends a first-time visitor to their device's language.
+    public function index(Request $request)
     {
-        $portfolioItems = PortfolioItem::active()->ordered()->get();
-        return view('welcome', compact('portfolioItems'));
+        $lang = $request->is('en') ? 'en' : 'fr';
+        app()->setLocale($lang);
+
+        return view('welcome', ['lang' => $lang, 't' => trans('home')]);
     }
 }

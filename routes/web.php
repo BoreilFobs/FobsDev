@@ -9,6 +9,7 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\LeadController;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
+Route::get('/en', [HomeController::class, 'index'])->name('home.en');
 
 // Quote Request Routes (Public)
 Route::get('/devis', [QuoteController::class, 'create'])->name('quote.create');
@@ -22,7 +23,7 @@ Route::post('/contact', [ContactController::class, 'store'])->name('contact.stor
 Route::get('/{slug}', function ($slug) {
     $portfolioItem = \App\Models\PortfolioItem::where('slug', $slug)->firstOrFail();
     return view('portfolio.show', compact('portfolioItem'));
-})->where('slug', '^(?!admin|dashboard|devis|contact).*$')->name('portfolio.show');
+})->where('slug', '^(?!admin|dashboard|devis|contact|en$).*$')->name('portfolio.show');
 
 // Dashboard Authentication Routes
 Route::get('/admin/login', [DashboardController::class, 'login'])->name('login');
