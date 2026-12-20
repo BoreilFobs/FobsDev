@@ -1,7 +1,7 @@
 @extends('dashboard.layout')
 
-@section('title', 'Nouveau lead')
-@section('page-title', 'Leads')
+@section('title', 'Nouveau prospect')
+@section('page-title', 'Prospects')
 
 @section('content')
     <x-admin.page-head title="Nouveau lead" :back="route('dashboard.leads.index')" />

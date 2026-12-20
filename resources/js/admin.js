@@ -67,20 +67,23 @@ function login() {
   });
 }
 
-/* ---------- Lead: quick status change ---------- */
-function leadStatus() {
-  const form = $('[data-lead-status]');
-  if (!form) return;
-  form.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const btn = $('button[type=submit]', form);
-    btn.disabled = true;
-    send(form.dataset.leadStatus, 'PATCH', { status: form.elements.status.value })
-      .then((data) => {
-        if (!data.success) throw new Error(data.message);
-        location.reload();
-      })
-      .catch(() => { toast('Le statut n’a pas été mis à jour. Réessayez.', 'error'); btn.disabled = false; });
+/* ---------- Copy a field (the AI access address) ---------- */
+function copyButtons() {
+  $$('[data-copy]').forEach((btn) => btn.addEventListener('click', () => {
+    const field = $(btn.dataset.copy);
+    field.select();
+    navigator.clipboard?.writeText(field.value)
+      .then(() => toast('Adresse copiée.', 'success'))
+      .catch(() => toast('Copie impossible : sélectionnez l’adresse et copiez-la.', 'error'));
+  }));
+}
+
+/* ---------- Filters: apply a select or date as soon as it changes ---------- */
+function autosubmit() {
+  $$('form[data-autosubmit]').forEach((form) => {
+    form.addEventListener('change', (e) => {
+      if (e.target.matches('select, input[type=date], input[type=checkbox]')) form.requestSubmit();
+    });
   });
 }
 
@@ -201,6 +204,7 @@ function gallery() {
 
 shell();
 login();
-leadStatus();
+autosubmit();
+copyButtons();
 portfolioForm();
 gallery();

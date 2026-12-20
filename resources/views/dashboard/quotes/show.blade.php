@@ -5,7 +5,9 @@
 
 @php
     $label = fn ($v) => ucfirst(str_replace('_', ' ', $v));
-    $phone = preg_replace('/[^0-9]/', '', (string) $quote->phone);
+    $wa = whatsapp_url($quote->phone);
+    $tasks = $quote->tasks()->orderByRaw('done_at is not null')->orderByRaw('due_on is null')->orderBy('due_on')->get();
+    $project = App\Models\Project::where('quote_id', $quote->id)->first();
     // competitors arrive as one free-text box, stored in an array
     $competitors = implode("\n", array_filter((array) $quote->competitors, fn ($c) => is_string($c) && trim($c) !== ''));
 @endphp
@@ -19,10 +21,13 @@
             </div>
         </x-slot:meta>
         <x-slot:actions>
-            <a href="mailto:{{ $quote->email }}" class="btn btn-outline-primary"><i class="bi bi-envelope" aria-hidden="true"></i>E-mail</a>
-            @if($phone)
-                <a href="https://wa.me/{{ $phone }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp" aria-hidden="true"></i>WhatsApp</a>
-                <a href="tel:{{ $quote->phone }}" class="btn btn-outline-secondary"><i class="bi bi-telephone" aria-hidden="true"></i>Appeler</a>
+            @if($quote->phone)<a href="tel:{{ preg_replace('/[^\d+]/', '', $quote->phone) }}" class="btn btn-outline-secondary"><i class="bi bi-telephone" aria-hidden="true"></i>Appeler</a>@endif
+            @if($wa)<a href="{{ $wa }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp" aria-hidden="true"></i>WhatsApp</a>@endif
+            <a href="mailto:{{ $quote->email }}" class="btn btn-outline-secondary"><i class="bi bi-envelope" aria-hidden="true"></i>E-mail</a>
+            @if($project)
+                <a href="{{ route('dashboard.projects.show', $project) }}" class="btn btn-outline-primary"><i class="bi bi-briefcase" aria-hidden="true"></i>Voir le projet</a>
+            @else
+                <a href="{{ route('dashboard.projects.create', ['quote' => $quote->id]) }}" class="btn btn-primary"><i class="bi bi-briefcase" aria-hidden="true"></i>Accepté : créer le projet</a>
             @endif
         </x-slot:actions>
     </x-admin.page-head>
@@ -58,7 +63,7 @@
                 <section class="card">
                     <div class="card-header"><h5><i class="bi bi-ui-checks" aria-hidden="true"></i>Fonctionnalités souhaitées</h5></div>
                     <div class="card-body chips">
-                        @foreach($quote->features as $feature)<span class="badge bg-success">{{ $label($feature) }}</span>@endforeach
+                        @foreach($quote->features as $feature)<span class="badge bg-success">{{ App\Models\Quote::FEATURES[$feature] ?? $label($feature) }}</span>@endforeach
                     </div>
                 </section>
             @endif
@@ -92,6 +97,7 @@
                     </div>
                 </section>
             @endif
+            <x-admin.journal :subject="$quote" type="quote" />
         </div>
 
         <div class="col-12 col-lg-4 d-grid gap-3 align-content-start">
@@ -116,6 +122,16 @@
                         <button type="submit" class="btn btn-primary w-100"><i class="bi bi-check-lg" aria-hidden="true"></i>Enregistrer le suivi</button>
                     </form>
                 </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header"><h5><i class="bi bi-check2-square" aria-hidden="true"></i>Tâches</h5></div>
+                @if($tasks->isNotEmpty())
+                    <ul class="tasks">
+                        @foreach($tasks as $task)<x-admin.task :task="$task" :show-subject="false" />@endforeach
+                    </ul>
+                @endif
+                <div class="card-body"><x-admin.task-add :subject="'quote:'.$quote->id" /></div>
             </section>
 
             <section class="card">

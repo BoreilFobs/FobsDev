@@ -1,25 +1,26 @@
 @extends('dashboard.layout')
 
-@section('title', 'Leads')
-@section('page-title', 'Leads')
+@section('title', 'Prospects')
+@section('page-title', 'Prospects')
 
 @php $categories = App\Models\Lead::getCategories(); @endphp
 
 @section('content')
-    <x-admin.page-head title="Leads" subtitle="Entreprises à démarcher, de la première analyse à la livraison du site.">
+    <x-admin.page-head title="Prospects" subtitle="Entreprises à démarcher, de la première analyse à la livraison du site.">
         <x-slot:actions>
-            <a href="{{ route('dashboard.leads.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Nouveau lead</a>
+            @include('dashboard.leads.partials.view-switch', ['board' => false])
+            <a href="{{ route('dashboard.leads.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Nouveau prospect</a>
         </x-slot:actions>
     </x-admin.page-head>
 
     <div class="stats">
-        <x-admin.stat icon="hourglass" tone="gray" :value="$stats['not_touched']" label="Pas encore contactés" :href="route('dashboard.leads.index', ['status' => 'not_touched'])" />
-        <x-admin.stat icon="arrow-repeat" tone="sky" :value="$stats['in_progress']" label="En discussion" />
-        <x-admin.stat icon="trophy" tone="lagoon" :value="$stats['completed']" label="Signés ou livrés" />
-        <x-admin.stat icon="alarm" tone="red" :value="$stats['needs_followup']" label="Relances dues" />
+        <x-admin.stat icon="hourglass" :value="$stats['not_touched']" label="Pas encore contactés" :href="route('dashboard.leads.index', ['status' => 'not_touched'])" />
+        <x-admin.stat icon="arrow-repeat" :value="$stats['in_progress']" label="En discussion" />
+        <x-admin.stat icon="trophy" :value="$stats['completed']" label="Signés ou livrés" />
+        <x-admin.stat icon="alarm" :value="$stats['needs_followup']" label="Relances dues" />
     </div>
 
-    <form action="{{ route('dashboard.leads.index') }}" method="GET" class="card mb-3" role="search">
+    <form action="{{ route('dashboard.leads.index') }}" method="GET" class="card mb-3" role="search" data-autosubmit>
         <div class="card-body row g-2 align-items-end">
             <div class="col-12 col-lg-4">
                 <label for="f-search" class="form-label">Rechercher</label>
@@ -53,7 +54,7 @@
                 </select>
             </div>
             <div class="col-6 col-lg-2 d-flex gap-2">
-                <button type="submit" class="btn btn-primary flex-fill"><i class="bi bi-funnel" aria-hidden="true"></i>Filtrer</button>
+                <button type="submit" class="btn btn-outline-secondary flex-fill"><i class="bi bi-funnel" aria-hidden="true"></i>Filtrer</button>
                 @if(request()->hasAny(['search', 'status', 'category', 'priority']))
                     <a href="{{ route('dashboard.leads.index') }}" class="btn btn-outline-secondary" title="Effacer les filtres" aria-label="Effacer les filtres"><i class="bi bi-x-lg" aria-hidden="true"></i></a>
                 @endif
@@ -63,8 +64,8 @@
 
     <section class="card">
         @if($leads->isEmpty())
-            <x-admin.empty icon="crosshair" :text="request()->hasAny(['search', 'status', 'category', 'priority']) ? 'Aucun lead ne correspond à ces filtres.' : 'Aucun lead pour l’instant.'">
-                <a href="{{ route('dashboard.leads.create') }}" class="btn btn-primary mt-2"><i class="bi bi-plus-lg" aria-hidden="true"></i>Créer un lead</a>
+            <x-admin.empty icon="crosshair" :text="request()->hasAny(['search', 'status', 'category', 'priority']) ? 'Aucun prospect ne correspond à ces filtres.' : 'Aucun prospect pour l’instant.'">
+                <a href="{{ route('dashboard.leads.create') }}" class="btn btn-primary mt-2"><i class="bi bi-plus-lg" aria-hidden="true"></i>Créer un prospect</a>
             </x-admin.empty>
         @else
             <div class="card-body p-0">
@@ -73,7 +74,6 @@
                         <thead>
                             <tr>
                                 <th scope="col">Entreprise</th>
-                                <th scope="col">Catégorie</th>
                                 <th scope="col">Statut</th>
                                 <th scope="col">Priorité</th>
                                 <th scope="col">Contact</th>
@@ -85,10 +85,9 @@
                             @foreach($leads as $lead)
                                 <tr>
                                     <td data-label="Entreprise">
-                                        <a href="{{ route('dashboard.leads.show', $lead) }}" class="link-light fw-semibold text-decoration-none">{{ $lead->company_name }}</a>
-                                        <span class="cell-sub">#{{ $lead->id }}</span>
+                                        <a href="{{ route('dashboard.leads.show', $lead) }}" class="row-link">{{ $lead->company_name }}</a>
+                                        <span class="cell-sub">{{ $categories[$lead->category] ?? $lead->category }}</span>
                                     </td>
-                                    <td data-label="Catégorie">{{ $categories[$lead->category] ?? $lead->category }}</td>
                                     <td data-label="Statut"><span class="badge bg-{{ $lead->status_color }}">{{ $lead->status_label }}</span></td>
                                     <td data-label="Priorité"><span class="badge bg-{{ $lead->priority_color }}">{{ $lead->priority_label }}</span></td>
                                     <td data-label="Contact">
@@ -97,17 +96,16 @@
                                     </td>
                                     <td data-label="Relance" class="text-nowrap">
                                         @if($lead->next_follow_up_date)
-                                            {{ $lead->next_follow_up_date->format('d/m/Y') }}
-                                            @if($lead->is_overdue)<span class="badge bg-danger ms-1">En retard</span>@endif
+                                            <span @class(['task-due', 'is-late' => $lead->is_overdue])>{{ day_label($lead->next_follow_up_date) }}</span>
                                         @else
                                             <span class="text-muted">—</span>
                                         @endif
                                     </td>
                                     <td class="cell-actions text-end">
                                         <div class="btn-group">
-                                            <a href="{{ route('dashboard.leads.show', $lead) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye" aria-hidden="true"></i>Ouvrir</a>
+                                            <a href="{{ route('dashboard.leads.show', $lead) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-eye" aria-hidden="true"></i>Ouvrir</a>
                                             <a href="{{ route('dashboard.leads.edit', $lead) }}" class="btn btn-sm btn-outline-secondary" aria-label="Modifier {{ $lead->company_name }}"><i class="bi bi-pencil" aria-hidden="true"></i></a>
-                                            <form action="{{ route('dashboard.leads.destroy', $lead) }}" method="POST" data-confirm="Supprimer le lead {{ $lead->company_name }} ?">
+                                            <form action="{{ route('dashboard.leads.destroy', $lead) }}" method="POST" data-confirm="Supprimer le prospect {{ $lead->company_name }} ?">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Supprimer {{ $lead->company_name }}"><i class="bi bi-trash" aria-hidden="true"></i></button>

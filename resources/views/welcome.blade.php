@@ -146,6 +146,12 @@
     </div>
     <form class="contact-form" method="post" action="{{ route('contact.store') }}" data-contact data-msgs='@json($contact['msgs'])' novalidate>
       @csrf
+      {{-- spam traps: a field people never see, and the time the form was shown --}}
+      <div class="visually-hidden" aria-hidden="true">
+        <label for="c-website">Site web</label>
+        <input id="c-website" name="website" type="text" tabindex="-1" autocomplete="off">
+      </div>
+      <input type="hidden" name="t" value="{{ encrypt((string) time(), false) }}">
       @php $f = $contact['fields']; @endphp
       <div class="cf-row">
         <label class="visually-hidden" for="c-name">{{ $f['name'][0] }}</label>

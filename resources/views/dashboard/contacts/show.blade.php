@@ -4,12 +4,17 @@
 @section('page-title', 'Messages')
 
 @section('content')
-    <x-admin.page-head :title="$contact->subject" :subtitle="'De '.$contact->name.', le '.$contact->created_at->format('d/m/Y à H:i')" :back="route('dashboard.contacts.index')">
+    <x-admin.page-head :title="$contact->subject" :subtitle="'De '.$contact->name.', le '.$contact->created_at->format('d/m/Y à H:i')" :back="route('dashboard.contacts.index', $contact->flags ? ['tri' => 'autres'] : [])">
         <x-slot:meta>
             <div class="chips mt-2"><span class="badge bg-{{ $contact->status_color }}">{{ $contact->status_label }}</span></div>
         </x-slot:meta>
         <x-slot:actions>
             <a href="mailto:{{ $contact->email }}?subject={{ rawurlencode('Re: '.$contact->subject) }}" class="btn btn-primary"><i class="bi bi-reply" aria-hidden="true"></i>Répondre par e-mail</a>
+            <form action="{{ route('dashboard.contacts.replied', $contact) }}" method="POST">
+                @csrf @method('PATCH')
+                <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-{{ $contact->status === 'repondu' ? 'arrow-counterclockwise' : 'check2-all' }}" aria-hidden="true"></i>{{ $contact->status === 'repondu' ? 'Marquer non répondu' : 'Marquer comme répondu' }}</button>
+            </form>
+            <a href="{{ route('dashboard.leads.create', ['company_name' => $contact->name, 'contact_person' => $contact->name, 'contact_email' => $contact->email, 'description' => Str::limit($contact->subject."\n\n".$contact->message, 1500)]) }}" class="btn btn-outline-secondary"><i class="bi bi-crosshair" aria-hidden="true"></i>Suivre comme prospect</a>
         </x-slot:actions>
     </x-admin.page-head>
 
@@ -34,6 +39,18 @@
                     </dl>
                 </div>
             </section>
+            @if($contact->flags)
+                <section class="card">
+                    <div class="card-header"><h5><i class="bi bi-funnel" aria-hidden="true"></i>Classé non important</h5></div>
+                    <div class="card-body">
+                        <ul class="mb-0 ps-3">
+                            @foreach($contact->flags as $flag)
+                                <li>{{ \App\Services\MessageFilter::LABELS[$flag] ?? $flag }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                </section>
+            @endif
             <form action="{{ route('dashboard.contacts.destroy', $contact) }}" method="POST" data-confirm="Supprimer définitivement ce message ?">
                 @csrf
                 @method('DELETE')

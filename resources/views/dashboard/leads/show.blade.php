@@ -1,34 +1,81 @@
 @extends('dashboard.layout')
 
 @section('title', $lead->company_name)
-@section('page-title', 'Leads')
+@section('page-title', 'Prospects')
 
-@php $category = App\Models\Lead::getCategories()[$lead->category] ?? $lead->category; @endphp
+@php
+    $category = App\Models\Lead::getCategories()[$lead->category] ?? $lead->category;
+    $statuses = App\Models\Lead::getStatuses();
+    $keys = array_keys($statuses);
+    $step = array_search($lead->status, $keys);
+    $next = $keys[$step + 1] ?? null;
+    $wa = whatsapp_url($lead->contact_phone);
+    // most saved links are short maps.app.goo.gl links (no embeddable map); one is a Tripadvisor page
+    $mapHost = preg_replace('/^www\./', '', (string) parse_url((string) $lead->maps_link, PHP_URL_HOST));
+    $mapLabel = str_contains($mapHost, 'goo') ? 'Google Maps' : $mapHost;
+    $tasks = $lead->tasks()->orderByRaw('done_at is not null')->orderByRaw('due_on is null')->orderBy('due_on')->get();
+@endphp
 
 @section('content')
-    <x-admin.page-head :title="$lead->company_name" :subtitle="$category" :back="route('dashboard.leads.index')">
+    <x-admin.page-head :title="$lead->company_name" :subtitle="$category.($lead->contact_person ? ', '.$lead->contact_person : '')" :back="route('dashboard.leads.index')">
         <x-slot:meta>
             <div class="chips mt-2">
-                <span class="badge bg-{{ $lead->status_color }}">{{ $lead->status_label }}</span>
                 <span class="badge bg-{{ $lead->priority_color }}">Priorité {{ mb_strtolower($lead->priority_label) }}</span>
                 @if($lead->is_overdue)<span class="badge bg-danger">Relance en retard</span>@endif
             </div>
         </x-slot:meta>
         <x-slot:actions>
-            <a href="{{ route('dashboard.leads.edit', $lead) }}" class="btn btn-primary"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
-            <a href="{{ $lead->maps_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="bi bi-geo-alt" aria-hidden="true"></i>Google Maps</a>
-            @if($lead->website_url)
-                <a href="{{ $lead->website_url }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="bi bi-globe2" aria-hidden="true"></i>Site web</a>
-            @endif
+            @if($lead->contact_phone)<a href="tel:{{ preg_replace('/[^\d+]/', '', $lead->contact_phone) }}" class="btn btn-outline-secondary"><i class="bi bi-telephone" aria-hidden="true"></i>Appeler</a>@endif
+            @if($wa)<a href="{{ $wa }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp" aria-hidden="true"></i>WhatsApp</a>@endif
+            @if($lead->contact_email)<a href="mailto:{{ $lead->contact_email }}" class="btn btn-outline-secondary"><i class="bi bi-envelope" aria-hidden="true"></i>E-mail</a>@endif
+            @if($lead->maps_link)<a href="{{ $lead->maps_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="bi bi-geo-alt" aria-hidden="true"></i>{{ $mapLabel }}</a>@endif
+            <a href="{{ route('dashboard.leads.edit', $lead) }}" class="btn btn-outline-secondary"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
         </x-slot:actions>
     </x-admin.page-head>
 
+    {{-- where the lead stands, and the one-click move to the next step --}}
+    <section class="card mb-3">
+        <div class="card-body steps-card">
+            <ol class="steps" aria-label="Étapes">
+                @foreach($statuses as $value => $label)
+                    <li @class(['is-done' => $loop->index < $step, 'is-current' => $loop->index === $step]) @if($loop->index === $step) aria-current="step" @endif>{{ $label }}</li>
+                @endforeach
+            </ol>
+            <div class="steps-actions">
+                @if($next)
+                    <form action="{{ route('dashboard.leads.updateStatus', $lead) }}" method="POST">
+                        @csrf @method('PATCH')
+                        <input type="hidden" name="status" value="{{ $next }}">
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-arrow-right" aria-hidden="true"></i>Passer à « {{ $statuses[$next] }} »</button>
+                    </form>
+                @endif
+                <form action="{{ route('dashboard.leads.updateStatus', $lead) }}" method="POST" class="d-flex gap-2">
+                    @csrf @method('PATCH')
+                    <label for="quick_status" class="visually-hidden">Choisir une autre étape</label>
+                    <select class="form-select" id="quick_status" name="status">
+                        @foreach($statuses as $value => $label)
+                            <option value="{{ $value }}" @selected($lead->status == $value)>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="btn btn-outline-secondary">Changer</button>
+                </form>
+                @if($lead->projects->isEmpty())
+                    <a href="{{ route('dashboard.projects.create', ['lead' => $lead->id]) }}" class="btn btn-outline-primary"><i class="bi bi-briefcase" aria-hidden="true"></i>Contrat signé : créer le projet</a>
+                @endif
+            </div>
+        </div>
+    </section>
+
     <div class="row g-3">
         <div class="col-12 col-lg-8 d-grid gap-3 align-content-start">
-            <section class="card">
-                <div class="card-header"><h5><i class="bi bi-file-text" aria-hidden="true"></i>Description</h5></div>
-                <div class="card-body"><p class="prose mb-0">{{ $lead->description }}</p></div>
-            </section>
+            <x-admin.journal :subject="$lead" type="lead" />
+
+            @if($lead->description)
+                <section class="card">
+                    <div class="card-header"><h5><i class="bi bi-file-text" aria-hidden="true"></i>Description</h5></div>
+                    <div class="card-body"><p class="prose mb-0">{{ $lead->description }}</p></div>
+                </section>
+            @endif
 
             @if($lead->notes)
                 <section class="card">
@@ -37,47 +84,18 @@
                 </section>
             @endif
 
-            <section class="card">
-                <div class="card-header">
-                    <h5><i class="bi bi-map" aria-hidden="true"></i>Localisation</h5>
-                    <a href="{{ $lead->maps_link }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">Ouvrir dans Google Maps</a>
-                </div>
-                @if($lead->maps_embed_url)
-                    <iframe src="{{ $lead->maps_embed_url }}" class="maps-embed" title="Carte de {{ $lead->company_name }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
-                @else
-                    <x-admin.empty icon="geo-alt" text="Ce lien Google Maps est un lien court : ouvrez-le pour voir la carte." />
-                @endif
-            </section>
         </div>
 
         <div class="col-12 col-lg-4 d-grid gap-3 align-content-start">
             <section class="card">
-                <div class="card-header"><h5><i class="bi bi-lightning" aria-hidden="true"></i>Changer le statut</h5></div>
+                <div class="card-header"><h5><i class="bi bi-check2-square" aria-hidden="true"></i>Tâches</h5></div>
+                @if($tasks->isNotEmpty())
+                    <ul class="tasks">
+                        @foreach($tasks as $task)<x-admin.task :task="$task" :show-subject="false" />@endforeach
+                    </ul>
+                @endif
                 <div class="card-body">
-                    <form data-lead-status="{{ route('dashboard.leads.updateStatus', $lead) }}" class="d-flex gap-2">
-                        <label for="quick_status" class="visually-hidden">Statut</label>
-                        <select class="form-select" id="quick_status" name="status">
-                            @foreach(App\Models\Lead::getStatuses() as $value => $label)
-                                <option value="{{ $value }}" @selected($lead->status == $value)>{{ $label }}</option>
-                            @endforeach
-                        </select>
-                        <button type="submit" class="btn btn-primary">OK</button>
-                    </form>
-                </div>
-            </section>
-
-            <section class="card">
-                <div class="card-header"><h5><i class="bi bi-person" aria-hidden="true"></i>Contact</h5></div>
-                <div class="card-body">
-                    @if($lead->contact_person || $lead->contact_email || $lead->contact_phone)
-                        <dl class="details">
-                            @if($lead->contact_person)<dt>Nom</dt><dd>{{ $lead->contact_person }}</dd>@endif
-                            @if($lead->contact_email)<dt>E-mail</dt><dd><a href="mailto:{{ $lead->contact_email }}">{{ $lead->contact_email }}</a></dd>@endif
-                            @if($lead->contact_phone)<dt>Téléphone</dt><dd><a href="tel:{{ $lead->contact_phone }}">{{ $lead->contact_phone }}</a></dd>@endif
-                        </dl>
-                    @else
-                        <p class="text-muted mb-0">Aucun contact enregistré. <a href="{{ route('dashboard.leads.edit', $lead) }}">En ajouter un</a></p>
-                    @endif
+                    <x-admin.task-add :subject="'lead:'.$lead->id" />
                 </div>
             </section>
 
@@ -85,21 +103,37 @@
                 <div class="card-header"><h5><i class="bi bi-calendar-event" aria-hidden="true"></i>Suivi</h5></div>
                 <div class="card-body">
                     <dl class="details">
-                        @if($lead->estimated_value)<dt>Valeur estimée</dt><dd>{{ number_format($lead->estimated_value, 0, ',', ' ') }} €</dd>@endif
                         <dt>Prochaine relance</dt>
-                        <dd @class(['text-danger-emphasis' => $lead->is_overdue])>{{ $lead->next_follow_up_date?->format('d/m/Y') ?? 'Non prévue' }}</dd>
-                        @if($lead->last_contact_date)<dt>Dernier contact</dt><dd>{{ $lead->last_contact_date->format('d/m/Y') }}</dd>@endif
+                        <dd>@if($lead->next_follow_up_date)<span @class(['task-due', 'is-late' => $lead->is_overdue])>{{ day_label($lead->next_follow_up_date) }}</span>@else Non prévue @endif</dd>
+                        <dt>Dernier contact</dt><dd>{{ $lead->last_contact_date?->format('d/m/Y') ?? 'Jamais' }}</dd>
+                        @if($lead->estimated_value)<dt>Valeur estimée</dt><dd>{{ money($lead->estimated_value) }}</dd>@endif
+                        @if($lead->contact_email)<dt>E-mail</dt><dd><a href="mailto:{{ $lead->contact_email }}">{{ $lead->contact_email }}</a></dd>@endif
+                        @if($lead->contact_phone)<dt>Téléphone</dt><dd><a href="tel:{{ preg_replace('/[^\d+]/', '', $lead->contact_phone) }}">{{ $lead->contact_phone }}</a></dd>@endif
                         @if($lead->website_url)<dt>Site web</dt><dd><a href="{{ $lead->website_url }}" target="_blank" rel="noopener">{{ preg_replace('#^https?://(www\.)?#', '', rtrim($lead->website_url, '/')) }}</a></dd>@endif
-                        <dt>Créé le</dt><dd>{{ $lead->created_at->format('d/m/Y à H:i') }}</dd>
-                        <dt>Modifié le</dt><dd>{{ $lead->updated_at->format('d/m/Y à H:i') }}</dd>
+                        <dt>Ajouté le</dt><dd>{{ $lead->created_at->format('d/m/Y') }}</dd>
                     </dl>
+                    @unless($lead->contact_person || $lead->contact_email || $lead->contact_phone)
+                        <p class="text-muted mb-0 mt-3">Aucun contact enregistré. <a href="{{ route('dashboard.leads.edit', $lead) }}">En ajouter un</a></p>
+                    @endunless
                 </div>
             </section>
 
-            <form action="{{ route('dashboard.leads.destroy', $lead) }}" method="POST" data-confirm="Supprimer définitivement le lead {{ $lead->company_name }} ?">
+            @if($lead->projects->isNotEmpty())
+                <section class="card">
+                    <div class="card-header"><h5><i class="bi bi-briefcase" aria-hidden="true"></i>Projets</h5></div>
+                    @foreach($lead->projects as $project)
+                        <a href="{{ route('dashboard.projects.show', $project) }}" class="feed-item">
+                            <span class="feed-main"><b>{{ $project->title }}</b><span class="cell-sub">{{ money($project->amount) }}</span></span>
+                            <span class="feed-end"><span class="badge bg-{{ $project->status_color }}">{{ $project->status_label }}</span></span>
+                        </a>
+                    @endforeach
+                </section>
+            @endif
+
+            <form action="{{ route('dashboard.leads.destroy', $lead) }}" method="POST" data-confirm="Supprimer définitivement le prospect {{ $lead->company_name }} ?">
                 @csrf
                 @method('DELETE')
-                <button type="submit" class="btn btn-outline-danger w-100"><i class="bi bi-trash" aria-hidden="true"></i>Supprimer le lead</button>
+                <button type="submit" class="btn btn-outline-danger w-100"><i class="bi bi-trash" aria-hidden="true"></i>Supprimer le prospect</button>
             </form>
         </div>
     </div>

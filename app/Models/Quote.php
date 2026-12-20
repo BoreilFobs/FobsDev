@@ -2,10 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasWork;
 use Illuminate\Database\Eloquent\Model;
 
 class Quote extends Model
 {
+    use HasWork;
+
+    /** Features a visitor can tick on /devis */
+    public const FEATURES = ['formulaire_contact' => 'Formulaire de contact', 'galerie_photos' => 'Galerie photos ou portfolio', 'blog' => 'Blog ou actualités', 'reservation_en_ligne' => 'Réservation en ligne', 'espace_client' => 'Espace client ou membre', 'paiement_en_ligne' => 'Paiement en ligne', 'multilingue' => 'Site en plusieurs langues', 'chat_en_ligne' => 'Chat en direct', 'seo_optimisation' => 'Référencement (SEO)', 'integration_reseaux_sociaux' => 'Liens avec les réseaux sociaux'];
+
     protected $fillable = [
         'full_name',
         'email',
@@ -56,8 +62,8 @@ class Quote extends Model
 
     public const STATUS_COLORS = [
         'nouveau' => 'accent',
-        'en_cours' => 'info',
-        'devis_envoye' => 'purple',
+        'en_cours' => 'secondary',
+        'devis_envoye' => 'secondary',
         'accepte' => 'success',
         'refuse' => 'secondary',
         'termine' => 'dark',

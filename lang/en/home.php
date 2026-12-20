@@ -138,6 +138,7 @@ return [
             'sending' => 'Sending…',
             'sent' => 'Message sent. I’ll reply by email.',
             'field' => 'Check the :field field.',
+            'email' => 'This e-mail address cannot receive mail. Please check it.',
             'form' => 'Check the form: a field is empty or incorrect.',
             'failed' => 'The message didn’t go through. Try again, or write to contact@fobs.dev.',
         ],

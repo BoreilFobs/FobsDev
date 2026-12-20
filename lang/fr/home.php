@@ -138,6 +138,7 @@ return [
             'sending' => 'Envoi en cours…',
             'sent' => 'Message envoyé. Je vous réponds par e-mail.',
             'field' => 'Vérifiez le champ :field.',
+            'email' => 'Cette adresse e-mail ne peut pas recevoir de messages. Vérifiez-la.',
             'form' => 'Vérifiez le formulaire : un champ est vide ou mal rempli.',
             'failed' => 'Le message n’est pas parti. Réessayez, ou écrivez à contact@fobs.dev.',
         ],

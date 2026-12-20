@@ -7,10 +7,10 @@
     <x-admin.page-head title="Demandes de devis" subtitle="Envoyées depuis le formulaire de devis du site." />
 
     <div class="stats">
-        <x-admin.stat icon="inbox" tone="coral" :value="$counts['nouveau'] ?? 0" label="Nouveaux" />
-        <x-admin.stat icon="hourglass-split" tone="sky" :value="($counts['en_cours'] ?? 0) + ($counts['devis_envoye'] ?? 0)" label="En cours ou devis envoyé" />
-        <x-admin.stat icon="hand-thumbs-up" tone="lagoon" :value="($counts['accepte'] ?? 0) + ($counts['termine'] ?? 0)" label="Acceptés ou terminés" />
-        <x-admin.stat icon="stack" tone="gray" :value="$quotes->total()" label="Au total" />
+        <x-admin.stat icon="inbox" :value="$counts['nouveau'] ?? 0" label="Nouveaux" />
+        <x-admin.stat icon="hourglass-split" :value="($counts['en_cours'] ?? 0) + ($counts['devis_envoye'] ?? 0)" label="En cours ou devis envoyé" />
+        <x-admin.stat icon="hand-thumbs-up" :value="($counts['accepte'] ?? 0) + ($counts['termine'] ?? 0)" label="Acceptés ou terminés" />
+        <x-admin.stat icon="stack" :value="$quotes->total()" label="Au total" />
     </div>
 
     <section class="card">
@@ -37,7 +37,7 @@
                                 <tr @class(['row-new' => $quote->status === 'nouveau'])>
                                     <td data-label="N°" class="cell-id">#{{ $quote->id }}</td>
                                     <td data-label="Client">
-                                        <a href="{{ route('dashboard.quotes.show', $quote) }}" class="link-light fw-semibold text-decoration-none">{{ $quote->full_name }}</a>
+                                        <a href="{{ route('dashboard.quotes.show', $quote) }}" class="row-link">{{ $quote->full_name }}</a>
                                         <span class="cell-sub">{{ $quote->company ?: 'Particulier' }}, {{ $quote->email }}</span>
                                     </td>
                                     <td data-label="Projet">{{ $quote->project_type_label }}</td>
@@ -50,7 +50,7 @@
                                     </td>
                                     <td class="cell-actions text-end">
                                         <div class="btn-group">
-                                            <a href="{{ route('dashboard.quotes.show', $quote) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-eye" aria-hidden="true"></i>Ouvrir</a>
+                                            <a href="{{ route('dashboard.quotes.show', $quote) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-eye" aria-hidden="true"></i>Ouvrir</a>
                                             <form action="{{ route('dashboard.quotes.destroy', $quote) }}" method="POST" data-confirm="Supprimer la demande de {{ $quote->full_name }} ?">
                                                 @csrf
                                                 @method('DELETE')

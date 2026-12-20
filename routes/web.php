@@ -7,6 +7,11 @@ use App\Http\Controllers\HomeController;
 use App\Http\Controllers\QuoteController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\LeadController;
+use App\Http\Controllers\AccountingController;
+use App\Http\Controllers\ActivityController;
+use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\SprintController;
+use App\Http\Controllers\TaskController;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 Route::get('/en', [HomeController::class, 'index'])->name('home.en');
@@ -17,7 +22,7 @@ Route::post('/devis', [QuoteController::class, 'store'])->name('quote.store');
 Route::get('/devis/success', [QuoteController::class, 'success'])->name('quote.success');
 
 // Contact Form (Public) - Pour le formulaire du portfolio
-Route::post('/contact', [ContactController::class, 'store'])->name('contact.store');
+Route::post('/contact', [ContactController::class, 'store'])->middleware('throttle:5,10')->name('contact.store');
 
 // Dynamic portfolio detail pages
 Route::get('/{slug}', function ($slug) {
@@ -33,6 +38,9 @@ Route::post('/admin/logout', [DashboardController::class, 'logout'])->name('admi
 
 // Protected Dashboard Routes
 Route::middleware(['auth'])->prefix('dashboard')->group(function () {
+    Route::get('acces-ia', [App\Http\Controllers\McpController::class, 'settings'])->name('dashboard.ai');
+    Route::post('acces-ia', [App\Http\Controllers\McpController::class, 'generate'])->name('dashboard.ai.generate');
+    Route::delete('acces-ia', [App\Http\Controllers\McpController::class, 'revoke'])->name('dashboard.ai.revoke');
     Route::get('/', [DashboardController::class, 'index'])->name('dashboard.index');
     
     // Portfolio Management
@@ -60,10 +68,13 @@ Route::middleware(['auth'])->prefix('dashboard')->group(function () {
     
     // Contact Management
     Route::get('/contacts', [ContactController::class, 'index'])->name('dashboard.contacts.index');
+    Route::delete('/contacts/non-importants', [ContactController::class, 'destroyOther'])->name('dashboard.contacts.destroyOther');
+    Route::patch('/contacts/{contact}/repondu', [ContactController::class, 'replied'])->name('dashboard.contacts.replied');
     Route::get('/contacts/{contact}', [ContactController::class, 'show'])->name('dashboard.contacts.show');
     Route::delete('/contacts/{contact}', [ContactController::class, 'destroy'])->name('dashboard.contacts.destroy');
     
     // Lead Management
+    Route::get('/leads/tableau', [LeadController::class, 'board'])->name('dashboard.leads.board');
     Route::resource('leads', LeadController::class)->names([
         'index' => 'dashboard.leads.index',
         'create' => 'dashboard.leads.create',
@@ -84,6 +95,38 @@ Route::middleware(['auth'])->prefix('dashboard')->group(function () {
         ->name('dashboard.notifications.register');
     Route::post('/notifications/unregister-device', [App\Http\Controllers\NotificationController::class, 'unregisterDevice'])
         ->name('dashboard.notifications.unregister');
+    // Tasks, journal, client projects, the books
+    Route::get('/taches', [TaskController::class, 'index'])->name('dashboard.tasks.index');
+    Route::get('/taches/nouvelle', [TaskController::class, 'create'])->name('dashboard.tasks.create');
+    Route::get('/taches/{task}', [TaskController::class, 'show'])->whereNumber('task')->name('dashboard.tasks.show');
+    Route::put('/taches/{task}/sous-taches', [TaskController::class, 'checklist'])->name('dashboard.tasks.checklist');
+    Route::post('/projets/{project}/sprints', [SprintController::class, 'store'])->name('dashboard.sprints.store');
+    Route::put('/sprints/{sprint}', [SprintController::class, 'update'])->name('dashboard.sprints.update');
+    Route::patch('/sprints/{sprint}/clore', [SprintController::class, 'close'])->name('dashboard.sprints.close');
+    Route::delete('/sprints/{sprint}', [SprintController::class, 'destroy'])->name('dashboard.sprints.destroy');
+    Route::get('/taches/{groupe}', [TaskController::class, 'group'])->where('groupe', '(projet|prospect|devis)-\d+|sans-projet')->name('dashboard.tasks.group');
+    Route::post('/taches', [TaskController::class, 'store'])->name('dashboard.tasks.store');
+    Route::put('/taches/{task}', [TaskController::class, 'update'])->name('dashboard.tasks.update');
+    Route::patch('/taches/{task}/fait', [TaskController::class, 'toggle'])->name('dashboard.tasks.toggle');
+    Route::delete('/taches/{task}', [TaskController::class, 'destroy'])->name('dashboard.tasks.destroy');
+
+    Route::post('/journal/{type}/{id}', [ActivityController::class, 'store'])->whereIn('type', ['lead', 'quote', 'project'])->whereNumber('id')->name('dashboard.activities.store');
+    Route::delete('/journal/{activity}', [ActivityController::class, 'destroy'])->name('dashboard.activities.destroy');
+
+    Route::resource('projets', ProjectController::class)->parameters(['projets' => 'project'])->names('dashboard.projects');
+    Route::post('/projets/{project}/paiements', [ProjectController::class, 'storePayment'])->name('dashboard.payments.store');
+    Route::delete('/paiements/{payment}', [ProjectController::class, 'destroyPayment'])->name('dashboard.payments.destroy');
+    Route::get('/paiements/{payment}/recu', [ProjectController::class, 'receipt'])->name('dashboard.payments.receipt');
+
+    Route::get('/comptabilite', [AccountingController::class, 'index'])->name('dashboard.accounting.index');
+    Route::post('/comptabilite/depenses', [AccountingController::class, 'storeExpense'])->name('dashboard.expenses.store');
+    Route::put('/comptabilite/depenses/{expense}', [AccountingController::class, 'updateExpense'])->name('dashboard.expenses.update');
+    Route::delete('/comptabilite/depenses/{expense}', [AccountingController::class, 'destroyExpense'])->name('dashboard.expenses.destroy');
+    Route::post('/comptabilite/recurrentes', [AccountingController::class, 'storeRecurring'])->name('dashboard.recurring.store');
+    Route::patch('/comptabilite/recurrentes/{recurring}', [AccountingController::class, 'toggleRecurring'])->name('dashboard.recurring.toggle');
+    Route::delete('/comptabilite/recurrentes/{recurring}', [AccountingController::class, 'destroyRecurring'])->name('dashboard.recurring.destroy');
+    Route::put('/comptabilite/devise', [AccountingController::class, 'currency'])->name('dashboard.accounting.currency');
+
     Route::post('/notifications/test', [App\Http\Controllers\NotificationController::class, 'testNotification'])
         ->name('dashboard.notifications.test');
 });

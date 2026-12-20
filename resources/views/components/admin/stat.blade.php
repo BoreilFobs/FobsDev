@@ -1,9 +1,5 @@
-@props(['icon', 'value', 'label', 'tone' => 'amber', 'href' => null, 'badge' => null])
-<{{ $href ? 'a' : 'div' }} @if($href) href="{{ $href }}" @endif class="stat tone-{{ $tone }}">
-    <span class="stat-icon"><i class="bi bi-{{ $icon }}" aria-hidden="true"></i></span>
-    <span>
-        <span class="stat-value d-block">{{ $value }}</span>
-        <span class="stat-label">{{ $label }}</span>
-    </span>
-    @if($badge)<span class="badge bg-accent">{{ $badge }}</span>@endif
+@props(['icon' => null, 'value', 'label', 'href' => null])
+<{{ $href ? 'a' : 'div' }} @if($href) href="{{ $href }}" @endif class="stat">
+    <span class="stat-label">@if($icon)<i class="bi bi-{{ $icon }}" aria-hidden="true"></i>@endif{{ $label }}</span>
+    <span class="stat-value">{{ $value }}</span>
 </{{ $href ? 'a' : 'div' }}>

@@ -92,7 +92,7 @@ class LeadController extends Controller
     public function store(Request $request)
     {
         $validated = $request->validate([
-            'maps_link' => 'required|url|unique:leads,maps_link',
+            'maps_link' => 'nullable|url|unique:leads,maps_link',
             'company_name' => 'required|string|max:255',
             'website_url' => 'nullable|url|max:255',
             'category' => 'required|string|max:100',
@@ -116,15 +116,23 @@ class LeadController extends Controller
         $this->firebase->notifyNewLead($lead);
 
         return redirect()->route('dashboard.leads.index')
-            ->with('success', 'Lead créé avec succès!');
+            ->with('success', 'Prospect créé.');
     }
 
     /**
      * Display the specified resource.
      */
+    /** Leads in columns, one per step, with buttons to move them along. */
+    public function board()
+    {
+        $leads = Lead::orderByRaw('next_follow_up_date is null')->orderBy('next_follow_up_date')->orderBy('company_name')->get()->groupBy('status');
+
+        return view('dashboard.leads.board', ['statuses' => Lead::getStatuses(), 'leads' => $leads]);
+    }
+
     public function show(Lead $lead)
     {
-        $lead->load('assignedUser');
+        $lead->load(['assignedUser', 'activities', 'projects']);
         return view('dashboard.leads.show', compact('lead'));
     }
 
@@ -142,7 +150,7 @@ class LeadController extends Controller
     public function update(Request $request, Lead $lead)
     {
         $validated = $request->validate([
-            'maps_link' => 'required|url|unique:leads,maps_link,' . $lead->id,
+            'maps_link' => 'nullable|url|unique:leads,maps_link,' . $lead->id,
             'company_name' => 'required|string|max:255',
             'website_url' => 'nullable|url|max:255',
             'category' => 'required|string|max:100',
@@ -161,7 +169,7 @@ class LeadController extends Controller
         $lead->update($validated);
 
         return redirect()->route('dashboard.leads.show', $lead)
-            ->with('success', 'Lead mis à jour avec succès!');
+            ->with('success', 'Prospect enregistré.');
     }
 
     /**
@@ -177,7 +185,7 @@ class LeadController extends Controller
         $this->firebase->notifyLeadDeleted($deletedLead);
 
         return redirect()->route('dashboard.leads.index')
-            ->with('success', 'Lead supprimé avec succès!');
+            ->with('success', 'Prospect supprimé.');
     }
 
     /**
@@ -199,6 +207,10 @@ class LeadController extends Controller
         // Send notification if status changed
         if ($oldStatus !== $request->status) {
             $this->firebase->notifyLeadStatusUpdate($lead, $oldStatus, $request->status);
+        }
+
+        if (! $request->expectsJson()) {
+            return back()->with('success', "{$lead->company_name} : {$lead->status_label}.");
         }
 
         return response()->json([

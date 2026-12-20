@@ -2,14 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasWork;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Lead extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasWork, SoftDeletes;
 
     // Status constants
     const STATUS_NOT_TOUCHED = 'not_touched';
@@ -48,6 +50,11 @@ class Lead extends Model
         'last_contact_date' => 'date',
         'next_follow_up_date' => 'date',
     ];
+
+    public function projects(): HasMany
+    {
+        return $this->hasMany(Project::class);
+    }
 
     /**
      * Get the user assigned to this lead
@@ -112,13 +119,13 @@ class Lead extends Model
     public function getStatusLabelAttribute(): string
     {
         return match($this->status) {
-            self::STATUS_NOT_TOUCHED => 'Non Touché',
+            self::STATUS_NOT_TOUCHED => 'Pas contacté',
             self::STATUS_ANALYZED => 'Analysé',
-            self::STATUS_EMAIL_SENT => 'Email Envoyé',
-            self::STATUS_RESPONSE_RECEIVED => 'Réponse Reçue',
-            self::STATUS_RDV_BOOKED => 'RDV Réservé',
-            self::STATUS_CONTRACT_SIGNED => 'Contrat Signé',
-            self::STATUS_WEBSITE_DELIVERED => 'Site Livré',
+            self::STATUS_EMAIL_SENT => 'Message envoyé',
+            self::STATUS_RESPONSE_RECEIVED => 'Réponse reçue',
+            self::STATUS_RDV_BOOKED => 'Rendez-vous pris',
+            self::STATUS_CONTRACT_SIGNED => 'Contrat signé',
+            self::STATUS_WEBSITE_DELIVERED => 'Site livré',
             default => ucfirst(str_replace('_', ' ', $this->status)),
         };
     }
@@ -154,13 +161,9 @@ class Lead extends Model
     public function getStatusColorAttribute(): string
     {
         return match($this->status) {
-            self::STATUS_NOT_TOUCHED => 'secondary',
-            self::STATUS_ANALYZED => 'info',
-            self::STATUS_EMAIL_SENT => 'primary',
-            self::STATUS_RESPONSE_RECEIVED => 'warning',
-            self::STATUS_RDV_BOOKED => 'purple',
-            self::STATUS_CONTRACT_SIGNED => 'success',
-            self::STATUS_WEBSITE_DELIVERED => 'dark',
+            // colour only where it asks for attention: they answered, a meeting is set, signed or delivered
+            self::STATUS_RESPONSE_RECEIVED, self::STATUS_RDV_BOOKED => 'primary',
+            self::STATUS_CONTRACT_SIGNED, self::STATUS_WEBSITE_DELIVERED => 'success',
             default => 'secondary',
         };
     }
@@ -171,9 +174,7 @@ class Lead extends Model
     public function getPriorityColorAttribute(): string
     {
         return match($this->priority) {
-            self::PRIORITY_LOW => 'secondary',
-            self::PRIORITY_MEDIUM => 'warning',
-            self::PRIORITY_HIGH => 'danger',
+            self::PRIORITY_HIGH => 'warning',
             default => 'secondary',
         };
     }
@@ -181,33 +182,16 @@ class Lead extends Model
     /**
      * Get all available statuses
      */
-    /**
-     * Keyless Google Maps embed built from the saved link: coordinates, a place name or a q= search.
-     * Short links (maps.app.goo.gl) carry none of these, so they get no embed, only the link.
-     */
-    public function getMapsEmbedUrlAttribute(): ?string
-    {
-        $link = urldecode((string) $this->maps_link);
-        $query = match (true) {
-            (bool) preg_match('/@(-?\d+\.\d+),(-?\d+\.\d+)/', $link, $m) => "{$m[1]},{$m[2]}",
-            (bool) preg_match('#/place/([^/@?]+)#', $link, $m) => str_replace('+', ' ', $m[1]),
-            (bool) preg_match('/[?&]q=([^&]+)/', $link, $m) => str_replace('+', ' ', $m[1]),
-            default => null,
-        };
-
-        return $query ? 'https://maps.google.com/maps?q='.rawurlencode($query).'&z=16&output=embed' : null;
-    }
-
     public static function getStatuses(): array
     {
         return [
-            self::STATUS_NOT_TOUCHED => 'Non Touché',
+            self::STATUS_NOT_TOUCHED => 'Pas contacté',
             self::STATUS_ANALYZED => 'Analysé',
-            self::STATUS_EMAIL_SENT => 'Email Envoyé',
-            self::STATUS_RESPONSE_RECEIVED => 'Réponse Reçue',
-            self::STATUS_RDV_BOOKED => 'RDV Réservé',
-            self::STATUS_CONTRACT_SIGNED => 'Contrat Signé',
-            self::STATUS_WEBSITE_DELIVERED => 'Site Livré',
+            self::STATUS_EMAIL_SENT => 'Message envoyé',
+            self::STATUS_RESPONSE_RECEIVED => 'Réponse reçue',
+            self::STATUS_RDV_BOOKED => 'Rendez-vous pris',
+            self::STATUS_CONTRACT_SIGNED => 'Contrat signé',
+            self::STATUS_WEBSITE_DELIVERED => 'Site livré',
         ];
     }
 

@@ -50,7 +50,7 @@
                                     <td class="cell-actions text-end">
                                         <div class="btn-group">
                                             <a href="{{ route('portfolio.show', $item->slug) }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="Voir sur le site" aria-label="Voir {{ $item->title }} sur le site"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a>
-                                            <a href="{{ route('dashboard.portfolio.edit', $item->id) }}" class="btn btn-sm btn-outline-primary"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
+                                            <a href="{{ route('dashboard.portfolio.edit', $item->id) }}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
                                             <form action="{{ route('dashboard.portfolio.destroy', $item->id) }}" method="POST" data-confirm="Supprimer le projet « {{ $item->title }} » ?">
                                                 @csrf
                                                 @method('DELETE')

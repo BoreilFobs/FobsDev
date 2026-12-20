@@ -4,7 +4,7 @@
 
 @php
     // Field names and values are the ones QuoteController@store validates and the dashboard reads.
-    $features = ['formulaire_contact' => 'Formulaire de contact', 'galerie_photos' => 'Galerie photos ou portfolio', 'blog' => 'Blog ou actualités', 'reservation_en_ligne' => 'Réservation en ligne', 'espace_client' => 'Espace client ou membre', 'paiement_en_ligne' => 'Paiement en ligne', 'multilingue' => 'Site en plusieurs langues', 'chat_en_ligne' => 'Chat en direct', 'seo_optimisation' => 'Référencement (SEO)', 'integration_reseaux_sociaux' => 'Liens avec les réseaux sociaux'];
+    $features = App\Models\Quote::FEATURES;
     $techs = ['WordPress', 'Laravel', 'React', 'Vue.js', 'Flutter', 'Shopify'];
     $extras = ['need_content_writing' => ['Rédaction des textes', 'Vous voulez de l’aide pour écrire le contenu.'], 'need_logo_design' => ['Logo', 'Création ou refonte de votre logo.'], 'need_hosting' => ['Hébergement', 'Hébergement et nom de domaine.']];
     $on = fn (string $name, string $value) => in_array($value, (array) old($name, []), true);

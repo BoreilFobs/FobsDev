@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-bs-theme="dark">
+<html lang="fr" data-bs-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,17 +7,16 @@
     <meta name="robots" content="noindex, nofollow">
     <title>@yield('title', 'Tableau de bord') · FobsDev Admin</title>
 
-    <meta name="theme-color" content="#07100f">
+    @include('dashboard.partials.theme')
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="FobsDev">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" href="/favicon.ico" sizes="32x32">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
-    <link rel="preload" href="/fonts/outfit-latin.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ asset('vendor/bootstrap-icons/bootstrap-icons.min.css') }}">
     @vite(['resources/css/admin.css', 'resources/js/admin.js'])
     @yield('styles')
@@ -26,18 +25,24 @@
     @php
         $nav = [
             ['group' => null, 'items' => [
-                ['route' => 'dashboard.index', 'match' => 'dashboard.index', 'icon' => 'grid-1x2', 'label' => 'Vue d’ensemble'],
-            ]],
-            ['group' => 'Contenu', 'items' => [
-                ['route' => 'dashboard.portfolio.index', 'match' => 'dashboard.portfolio.*', 'icon' => 'collection', 'label' => 'Portfolio'],
+                ['route' => 'dashboard.index', 'match' => 'dashboard.index', 'icon' => 'sun', 'label' => 'Aujourd’hui', 'count' => $navCounts['today'], 'hint' => 'à faire ou en retard'],
+                ['route' => 'dashboard.tasks.index', 'match' => 'dashboard.tasks.*', 'icon' => 'check2-square', 'label' => 'Tâches'],
             ]],
             ['group' => 'Clients', 'items' => [
-                ['route' => 'dashboard.leads.index', 'match' => 'dashboard.leads.*', 'icon' => 'crosshair', 'label' => 'Leads', 'count' => $navCounts['leads'], 'hint' => 'relances dues'],
+                ['route' => 'dashboard.leads.index', 'match' => 'dashboard.leads.*', 'icon' => 'crosshair', 'label' => 'Prospects'],
                 ['route' => 'dashboard.quotes.index', 'match' => 'dashboard.quotes.*', 'icon' => 'file-earmark-text', 'label' => 'Devis', 'count' => $navCounts['quotes'], 'hint' => 'nouveaux'],
                 ['route' => 'dashboard.contacts.index', 'match' => 'dashboard.contacts.*', 'icon' => 'envelope', 'label' => 'Messages', 'count' => $navCounts['contacts'], 'hint' => 'non lus'],
+                ['route' => 'dashboard.projects.index', 'match' => ['dashboard.projects.*', 'dashboard.payments.*'], 'icon' => 'briefcase', 'label' => 'Projets'],
+            ]],
+            ['group' => 'Argent', 'items' => [
+                ['route' => 'dashboard.accounting.index', 'match' => 'dashboard.accounting.*', 'icon' => 'cash-coin', 'label' => 'Comptabilité'],
+            ]],
+            ['group' => 'Site', 'items' => [
+                ['route' => 'dashboard.portfolio.index', 'match' => 'dashboard.portfolio.*', 'icon' => 'collection', 'label' => 'Portfolio'],
             ]],
             ['group' => 'Réglages', 'items' => [
                 ['route' => 'dashboard.notifications', 'match' => 'dashboard.notifications', 'icon' => 'bell', 'label' => 'Notifications'],
+                ['route' => 'dashboard.ai', 'match' => 'dashboard.ai*', 'icon' => 'robot', 'label' => 'Accès IA'],
             ]],
         ];
         $user = auth()->user();
@@ -53,7 +58,7 @@
             @foreach($nav as $section)
                 @if($section['group'])<p class="admin-nav-group">{{ $section['group'] }}</p>@endif
                 @foreach($section['items'] as $item)
-                    @php $active = request()->routeIs($item['match']); @endphp
+                    @php $active = request()->routeIs(...(array) $item['match']); @endphp
                     <a href="{{ route($item['route']) }}" @class(['active' => $active]) @if($active) aria-current="page" @endif>
                         <i class="bi bi-{{ $item['icon'] }}" aria-hidden="true"></i>
                         {{ $item['label'] }}
@@ -63,7 +68,6 @@
                     </a>
                 @endforeach
             @endforeach
-            <p class="admin-nav-group">Site</p>
             <a href="{{ url('/') }}" target="_blank" rel="noopener">
                 <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Voir fobs.dev
             </a>

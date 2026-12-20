@@ -6,7 +6,7 @@
 @php $devices = auth()->user()->adminDevices; @endphp
 
 @section('content')
-    <x-admin.page-head title="Notifications" subtitle="Recevez une alerte dès qu’un devis, un message ou un changement de lead arrive." />
+    <x-admin.page-head title="Notifications" subtitle="Recevez une alerte dès qu’un devis, un message ou un changement de prospect arrive." />
 
     <div class="row g-3">
         <div class="col-12 col-lg-5">

@@ -13,12 +13,25 @@ class Contact extends Model
         'message',
         'status',
         'admin_response',
-        'read_at'
+        'read_at',
+        'flags',
     ];
 
     protected $casts = [
         'read_at' => 'datetime',
+        'flags' => 'array',
     ];
+
+    /** Messages MessageFilter found nothing wrong with. */
+    public function scopeImportant($query)
+    {
+        return $query->whereNull('flags');
+    }
+
+    public function scopeOther($query)
+    {
+        return $query->whereNotNull('flags');
+    }
 
     public const STATUSES = ['nouveau' => 'Nouveau', 'lu' => 'Lu', 'repondu' => 'Répondu'];
 
@@ -38,6 +51,10 @@ class Contact extends Model
 
     public function markAsRead()
     {
+        // only a new message becomes "lu"; opening an answered one keeps it answered
+        if ($this->status !== 'nouveau') {
+            return;
+        }
         $oldStatus = $this->status;
         
         $this->update([

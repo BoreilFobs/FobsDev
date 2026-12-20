@@ -278,7 +278,7 @@ function contact() {
       if (r.status === 422) {
         const field = Object.keys((await r.json()).errors || {})[0];
         const el = field && form.elements[field];
-        say('error', check(el));
+        say('error', field === 'email' ? msgs.email : check(el)); // the browser already checked the format, so the server means the domain cannot receive mail
         el?.focus();
         return;
       }
