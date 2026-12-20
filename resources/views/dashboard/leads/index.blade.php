@@ -8,7 +8,7 @@
 @section('content')
     <x-admin.page-head title="Leads" subtitle="Entreprises à démarcher, de la première analyse à la livraison du site.">
         <x-slot:actions>
-            <a href="{{ route('dashboard.leads.create') }}" class="btn btn-gradient"><i class="bi bi-plus-lg" aria-hidden="true"></i>Nouveau lead</a>
+            <a href="{{ route('dashboard.leads.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Nouveau lead</a>
         </x-slot:actions>
     </x-admin.page-head>
 
@@ -64,7 +64,7 @@
     <section class="card">
         @if($leads->isEmpty())
             <x-admin.empty icon="crosshair" :text="request()->hasAny(['search', 'status', 'category', 'priority']) ? 'Aucun lead ne correspond à ces filtres.' : 'Aucun lead pour l’instant.'">
-                <a href="{{ route('dashboard.leads.create') }}" class="btn btn-gradient mt-2"><i class="bi bi-plus-lg" aria-hidden="true"></i>Créer un lead</a>
+                <a href="{{ route('dashboard.leads.create') }}" class="btn btn-primary mt-2"><i class="bi bi-plus-lg" aria-hidden="true"></i>Créer un lead</a>
             </x-admin.empty>
         @else
             <div class="card-body p-0">

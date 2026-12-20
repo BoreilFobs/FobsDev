@@ -167,7 +167,7 @@
         <div class="col-12">
             <div class="form-actions">
                 <a href="{{ route('dashboard.portfolio.index') }}" class="btn btn-outline-secondary">Annuler</a>
-                <button type="submit" class="btn btn-gradient"><i class="bi bi-check-lg" aria-hidden="true"></i>{{ $p ? 'Enregistrer les modifications' : 'Créer le projet' }}</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i>{{ $p ? 'Enregistrer les modifications' : 'Créer le projet' }}</button>
             </div>
         </div>
     </div>

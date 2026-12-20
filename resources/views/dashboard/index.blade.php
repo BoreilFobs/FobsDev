@@ -6,7 +6,7 @@
 @section('content')
     <x-admin.page-head :title="'Bonjour, '.(auth()->user()->name ?? 'Admin')" :subtitle="ucfirst(now()->locale('fr')->isoFormat('dddd D MMMM YYYY'))">
         <x-slot:actions>
-            <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-gradient"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter un projet</a>
+            <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter un projet</a>
             <a href="{{ route('dashboard.leads.create') }}" class="btn btn-outline-secondary"><i class="bi bi-crosshair" aria-hidden="true"></i>Nouveau lead</a>
         </x-slot:actions>
     </x-admin.page-head>

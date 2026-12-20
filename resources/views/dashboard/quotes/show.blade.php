@@ -113,7 +113,7 @@
                             <label for="admin_notes" class="form-label">Notes privées</label>
                             <textarea class="form-control" id="admin_notes" name="admin_notes" rows="5" placeholder="Visibles par vous seul">{{ $quote->admin_notes }}</textarea>
                         </div>
-                        <button type="submit" class="btn btn-gradient w-100"><i class="bi bi-check-lg" aria-hidden="true"></i>Enregistrer le suivi</button>
+                        <button type="submit" class="btn btn-primary w-100"><i class="bi bi-check-lg" aria-hidden="true"></i>Enregistrer le suivi</button>
                     </form>
                 </div>
             </section>

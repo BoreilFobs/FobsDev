@@ -1,744 +1,171 @@
-@extends('layout')
+@extends('layouts.page')
+@section('title', 'Demande de devis')
+@section('description', 'Décrivez votre projet de site ou d’application à Boreil Fobasso pour recevoir un devis.')
+
+@php
+    // Field names and values are the ones QuoteController@store validates and the dashboard reads.
+    $features = ['formulaire_contact' => 'Formulaire de contact', 'galerie_photos' => 'Galerie photos ou portfolio', 'blog' => 'Blog ou actualités', 'reservation_en_ligne' => 'Réservation en ligne', 'espace_client' => 'Espace client ou membre', 'paiement_en_ligne' => 'Paiement en ligne', 'multilingue' => 'Site en plusieurs langues', 'chat_en_ligne' => 'Chat en direct', 'seo_optimisation' => 'Référencement (SEO)', 'integration_reseaux_sociaux' => 'Liens avec les réseaux sociaux'];
+    $techs = ['WordPress', 'Laravel', 'React', 'Vue.js', 'Flutter', 'Shopify'];
+    $extras = ['need_content_writing' => ['Rédaction des textes', 'Vous voulez de l’aide pour écrire le contenu.'], 'need_logo_design' => ['Logo', 'Création ou refonte de votre logo.'], 'need_hosting' => ['Hébergement', 'Hébergement et nom de domaine.']];
+    $on = fn (string $name, string $value) => in_array($value, (array) old($name, []), true);
+    $hint = fn (string $name) => ['email' => 'Adresse e-mail invalide.', 'existing_site_url' => 'Adresse invalide : commencez par https://', 'budget_range' => 'Indiquez un montant d’au moins 100 €.', 'number_of_pages' => 'Un nombre entier, 1 ou plus.'][$name] ?? 'Champ obligatoire ou mal rempli.';
+@endphp
+
 @section('content')
+<h1 class="page-title">Demande de devis</h1>
+<p class="page-lead">Décrivez votre projet : je vous réponds par e-mail ou sur WhatsApp avec un devis. Comptez environ 5 minutes. Les champs marqués d’un astérisque sont obligatoires.</p>
 
-<style>
-    /* Modal d'introduction */
-    .intro-modal {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background: rgba(0, 0, 0, 0.8);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        z-index: 9999;
-        animation: fadeIn 0.3s ease;
-    }
+@if ($errors->any())
+  <p class="q-alert" role="alert">Le formulaire n’est pas parti : {{ $errors->count() === 1 ? 'un champ est à vérifier' : $errors->count().' champs sont à vérifier' }}, signalés en rouge ci-dessous.</p>
+@endif
 
-    .intro-content {
-        background: var(--surface-color);
-        padding: 50px 40px;
-        border-radius: 20px;
-        max-width: 600px;
-        text-align: center;
-        animation: slideUp 0.5s ease;
-        box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-    }
+<form class="q-form" action="{{ route('quote.store') }}" method="POST">
+  @csrf
 
-    .intro-icon {
-        font-size: 4rem;
-        color: var(--accent-color);
-        margin-bottom: 20px;
-        animation: bounce 1s infinite;
-    }
-
-    .intro-content h2 {
-        color: var(--heading-color);
-        font-size: 2rem;
-        margin-bottom: 20px;
-        font-family: var(--heading-font);
-    }
-
-    .intro-content p {
-        color: var(--default-color);
-        font-size: 1.1rem;
-        line-height: 1.8;
-        margin-bottom: 30px;
-    }
-
-    .btn-start {
-        background: var(--accent-color);
-        color: white;
-        border: none;
-        padding: 15px 40px;
-        border-radius: 50px;
-        font-size: 1.1rem;
-        font-weight: 600;
-        cursor: pointer;
-        transition: all 0.3s ease;
-    }
-
-    .btn-start:hover {
-        background: color-mix(in srgb, var(--accent-color), black 10%);
-        transform: translateY(-2px);
-        box-shadow: 0 10px 25px rgba(168, 109, 55, 0.3);
-    }
-
-    /* Modal de confirmation */
-    .success-modal {
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background: rgba(0, 0, 0, 0.8);
-        display: none;
-        align-items: center;
-        justify-content: center;
-        z-index: 9999;
-        animation: fadeIn 0.3s ease;
-    }
-
-    .success-content {
-        background: var(--surface-color);
-        padding: 50px 40px;
-        border-radius: 20px;
-        max-width: 600px;
-        text-align: center;
-        animation: scaleIn 0.5s ease;
-        box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-    }
-
-    .success-icon {
-        font-size: 5rem;
-        color: #28a745;
-        margin-bottom: 20px;
-        animation: checkmark 0.8s ease;
-    }
-
-    @keyframes fadeIn {
-        from { opacity: 0; }
-        to { opacity: 1; }
-    }
-
-    @keyframes slideUp {
-        from {
-            opacity: 0;
-            transform: translateY(50px);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0);
-        }
-    }
-
-    @keyframes scaleIn {
-        0% {
-            opacity: 0;
-            transform: scale(0.5);
-        }
-        50% {
-            transform: scale(1.05);
-        }
-        100% {
-            opacity: 1;
-            transform: scale(1);
-        }
-    }
-
-    @keyframes bounce {
-        0%, 100% { transform: translateY(0); }
-        50% { transform: translateY(-10px); }
-    }
-
-    @keyframes checkmark {
-        0% {
-            opacity: 0;
-            transform: rotate(-45deg) scale(0);
-        }
-        50% {
-            transform: rotate(-45deg) scale(1.2);
-        }
-        100% {
-            opacity: 1;
-            transform: rotate(0) scale(1);
-        }
-    }
-
-    .quote-section {
-        min-height: 100vh;
-        padding: 100px 0 80px;
-        background-color: var(--background-color);
-        position: relative;
-        overflow: hidden;
-    }
-
-    .quote-container {
-        max-width: 1000px;
-        margin: 0 auto;
-        position: relative;
-        z-index: 1;
-    }
-
-    .quote-header {
-        text-align: center;
-        margin-bottom: 60px;
-    }
-
-    .quote-header h1 {
-        font-size: 3rem;
-        font-weight: 700;
-        margin-bottom: 15px;
-        color: var(--heading-color);
-        font-family: var(--heading-font);
-    }
-
-    .quote-header p {
-        font-size: 1.2rem;
-        color: var(--default-color);
-        opacity: 0.85;
-    }
-
-    .form-section {
-        background: var(--surface-color);
-        border-radius: 15px;
-        padding: 40px;
-        margin-bottom: 30px;
-        box-shadow: 0 5px 20px rgba(0,0,0,0.08);
-        transition: all 0.3s ease;
-    }
-
-    .form-section:hover {
-        box-shadow: 0 8px 30px rgba(0,0,0,0.12);
-        transform: translateY(-2px);
-    }
-
-    .section-title {
-        color: var(--accent-color);
-        font-size: 1.6rem;
-        font-weight: 700;
-        margin-bottom: 30px;
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        font-family: var(--heading-font);
-        border-bottom: 3px solid var(--accent-color);
-        padding-bottom: 15px;
-    }
-
-    .section-title i {
-        font-size: 2rem;
-        color: var(--accent-color);
-    }
-
-    .form-label {
-        font-weight: 600;
-        color: var(--heading-color);
-        margin-bottom: 8px;
-        font-size: 1rem;
-    }
-
-    .form-control, .form-select {
-        border: 2px solid color-mix(in srgb, var(--accent-color), transparent 70%);
-        border-radius: 8px;
-        padding: 12px 16px;
-        font-size: 1rem;
-        transition: all 0.3s ease;
-        background-color: var(--surface-color);
-        color: var(--default-color);
-    }
-
-    .form-control:focus, .form-select:focus {
-        border-color: var(--accent-color);
-        box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--accent-color), transparent 85%);
-        outline: none;
-        background-color: var(--surface-color);
-    }
-
-    .form-check {
-        padding: 12px 16px;
-        background: var(--surface-color);
-        border: 2px solid color-mix(in srgb, var(--accent-color), transparent 80%);
-        border-radius: 8px;
-        margin-bottom: 12px;
-        transition: all 0.3s ease;
-        cursor: pointer;
-    }
-
-    .form-check:hover {
-        background: color-mix(in srgb, var(--accent-color), transparent 95%);
-        border-color: var(--accent-color);
-    }
-
-    .form-check-input {
-        width: 22px;
-        height: 22px;
-        margin-top: 0;
-        cursor: pointer;
-        border: 2px solid var(--accent-color);
-        flex-shrink: 0;
-    }
-
-    .form-check-input:checked {
-        background-color: var(--accent-color);
-        border-color: var(--accent-color);
-    }
-
-    .form-check-input:focus {
-        box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--accent-color), transparent 85%);
-        border-color: var(--accent-color);
-    }
-
-    .form-check-label {
-        margin-left: 12px;
-        cursor: pointer;
-        font-weight: 500;
-        color: var(--default-color);
-        user-select: none;
-    }
-
-    .btn-submit {
-        background: var(--accent-color);
-        color: white;
-        border: none;
-        padding: 18px 60px;
-        border-radius: 50px;
-        font-size: 1.2rem;
-        font-weight: 700;
-        width: 100%;
-        transition: all 0.3s ease;
-        box-shadow: 0 8px 20px color-mix(in srgb, var(--accent-color), transparent 60%);
-        font-family: var(--heading-font);
-        text-transform: uppercase;
-        letter-spacing: 1px;
-    }
-
-    .btn-submit:hover {
-        transform: translateY(-3px);
-        box-shadow: 0 12px 30px color-mix(in srgb, var(--accent-color), transparent 50%);
-        background: color-mix(in srgb, var(--accent-color), black 10%);
-        color: white;
-    }
-
-    .required-indicator {
-        color: #dc3545;
-        font-weight: bold;
-    }
-
-    .info-text {
-        font-size: 0.875rem;
-        color: color-mix(in srgb, var(--default-color), transparent 30%);
-        margin-top: 6px;
-        font-style: italic;
-    }
-
-    .submit-section {
-        background: var(--surface-color);
-        border-radius: 15px;
-        padding: 40px;
-        text-align: center;
-        box-shadow: 0 5px 20px rgba(0,0,0,0.08);
-    }
-
-    @media (max-width: 768px) {
-        .quote-section {
-            padding: 80px 0 60px;
-        }
-
-        .quote-header h1 {
-            font-size: 2.2rem;
-        }
-
-        .quote-header p {
-            font-size: 1rem;
-        }
-
-        .form-section {
-            padding: 25px;
-        }
-
-        .section-title {
-            font-size: 1.3rem;
-        }
-
-        .btn-submit {
-            font-size: 1rem;
-            padding: 15px 40px;
-        }
-    }
-</style>
-
-<section class="quote-section">
-    <div class="container">
-        <div class="quote-container">
-            
-            <div class="quote-header" data-aos="fade-down">
-                <h1>Demande de Devis</h1>
-                <p>Remplissez ce formulaire détaillé pour que nous puissions comprendre parfaitement votre projet</p>
-            </div>
-
-            <form action="{{ route('quote.store') }}" method="POST">
-                @csrf
-
-                <!-- Section 1: Informations de Contact -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="100">
-                    <h3 class="section-title">
-                        <i class="bi bi-person-circle"></i>
-                        Vos Informations de Contact
-                    </h3>
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Nom Complet <span class="required-indicator">*</span></label>
-                            <input type="text" class="form-control" name="full_name" required value="{{ old('full_name') }}" placeholder="Jean Dupont">
-                            @error('full_name')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Email <span class="required-indicator">*</span></label>
-                            <input type="email" class="form-control" name="email" required value="{{ old('email') }}" placeholder="jean.dupont@example.com">
-                            @error('email')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Téléphone <span class="required-indicator">*</span></label>
-                            <input type="tel" class="form-control" name="phone" required value="{{ old('phone') }}" placeholder="+39 351 769 9065">
-                            @error('phone')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Entreprise</label>
-                            <input type="text" class="form-control" name="company" value="{{ old('company') }}" placeholder="Nom de votre entreprise">
-                            @error('company')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Ville <span class="required-indicator">*</span></label>
-                            <input type="text" class="form-control" name="city" required value="{{ old('city') }}" placeholder="Rome">
-                            @error('city')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Pays <span class="required-indicator">*</span></label>
-                            <input type="text" class="form-control" name="country" required value="{{ old('country', 'France') }}" placeholder="France">
-                            @error('country')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 2: Type de Projet -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="150">
-                    <h3 class="section-title">
-                        <i class="bi bi-laptop"></i>
-                        Votre Projet
-                    </h3>
-                    <div class="mb-3">
-                        <label class="form-label">Type de Projet <span class="required-indicator">*</span></label>
-                        <select class="form-select" name="project_type" required>
-                            <option value="">Sélectionnez un type</option>
-                            <option value="site_web" {{ old('project_type') == 'site_web' ? 'selected' : '' }}>Site Web</option>
-                            <option value="e_commerce" {{ old('project_type') == 'e_commerce' ? 'selected' : '' }}>Site E-commerce</option>
-                            <option value="application_web" {{ old('project_type') == 'application_web' ? 'selected' : '' }}>Application Web</option>
-                            <option value="application_mobile" {{ old('project_type') == 'application_mobile' ? 'selected' : '' }}>Application Mobile</option>
-                            <option value="refonte" {{ old('project_type') == 'refonte' ? 'selected' : '' }}>Refonte de Site Existant</option>
-                            <option value="autre" {{ old('project_type') == 'autre' ? 'selected' : '' }}>Autre</option>
-                        </select>
-                        @error('project_type')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Description du Projet <span class="required-indicator">*</span></label>
-                        <textarea class="form-control" name="project_description" rows="5" required placeholder="Décrivez votre projet en détail : objectifs, public cible, fonctionnalités souhaitées...">{{ old('project_description') }}</textarea>
-                        <small class="info-text">Plus vous êtes précis, mieux nous pourrons vous aider !</small>
-                        @error('project_description')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Nombre de Pages Estimé</label>
-                        <input type="number" class="form-control" name="number_of_pages" min="1" value="{{ old('number_of_pages', 5) }}" placeholder="Ex: 5 pages">
-                        <small class="info-text">Accueil, À propos, Services, Contact, etc.</small>
-                        @error('number_of_pages')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                </div>
-
-                <!-- Section 3: Fonctionnalités -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="200">
-                    <h3 class="section-title">
-                        <i class="bi bi-gear"></i>
-                        Fonctionnalités Souhaitées
-                    </h3>
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="formulaire_contact" id="feat1" {{ is_array(old('features')) && in_array('formulaire_contact', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat1">Formulaire de Contact</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="galerie_photos" id="feat2" {{ is_array(old('features')) && in_array('galerie_photos', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat2">Galerie Photos/Portfolio</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="blog" id="feat3" {{ is_array(old('features')) && in_array('blog', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat3">Blog/Actualités</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="reservation_en_ligne" id="feat4" {{ is_array(old('features')) && in_array('reservation_en_ligne', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat4">Réservation en Ligne</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="espace_client" id="feat5" {{ is_array(old('features')) && in_array('espace_client', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat5">Espace Client/Membre</label>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="paiement_en_ligne" id="feat6" {{ is_array(old('features')) && in_array('paiement_en_ligne', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat6">Paiement en Ligne</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="multilingue" id="feat7" {{ is_array(old('features')) && in_array('multilingue', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat7">Site Multilingue</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="chat_en_ligne" id="feat8" {{ is_array(old('features')) && in_array('chat_en_ligne', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat8">Chat en Direct</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="seo_optimisation" id="feat9" {{ is_array(old('features')) && in_array('seo_optimisation', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat9">Optimisation SEO</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="features[]" value="integration_reseaux_sociaux" id="feat10" {{ is_array(old('features')) && in_array('integration_reseaux_sociaux', old('features')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="feat10">Intégration Réseaux Sociaux</label>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 4: Site Existant -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="250">
-                    <h3 class="section-title">
-                        <i class="bi bi-globe"></i>
-                        Site Web Actuel
-                    </h3>
-                    <div class="mb-3">
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="has_existing_site" value="1" id="hasExistingSite" {{ old('has_existing_site') ? 'checked' : '' }}>
-                            <label class="form-check-label" for="hasExistingSite">J'ai déjà un site web</label>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">URL du Site Existant</label>
-                        <input type="url" class="form-control" name="existing_site_url" value="{{ old('existing_site_url') }}" placeholder="https://www.monsite.com">
-                        @error('existing_site_url')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                </div>
-
-                <!-- Section 5: Services Additionnels -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="300">
-                    <h3 class="section-title">
-                        <i class="bi bi-plus-circle"></i>
-                        Services Additionnels
-                    </h3>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="need_content_writing" value="1" id="needContent" {{ old('need_content_writing') ? 'checked' : '' }}>
-                        <label class="form-check-label" for="needContent">
-                            <strong>Rédaction de Contenu</strong> - Besoin d'aide pour rédiger les textes du site
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="need_logo_design" value="1" id="needLogo" {{ old('need_logo_design') ? 'checked' : '' }}>
-                        <label class="form-check-label" for="needLogo">
-                            <strong>Création de Logo</strong> - Création ou refonte du logo de l'entreprise
-                        </label>
-                    </div>
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" name="need_hosting" value="1" id="needHosting" {{ old('need_hosting') ? 'checked' : '' }}>
-                        <label class="form-check-label" for="needHosting">
-                            <strong>Hébergement Web</strong> - Besoin d'un service d'hébergement et nom de domaine
-                        </label>
-                    </div>
-                </div>
-
-                <!-- Section 6: Budget et Délai -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="350">
-                    <h3 class="section-title">
-                        <i class="bi bi-cash-stack"></i>
-                        Budget et Délai
-                    </h3>
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Budget Estimé (€) <span class="required-indicator">*</span></label>
-                            <input type="number" class="form-control" name="budget_range" required min="100" step="100" value="{{ old('budget_range') }}" placeholder="Ex: 2500">
-                            <small class="info-text">Indiquez votre budget approximatif en euros</small>
-                            @error('budget_range')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">Délai Souhaité <span class="required-indicator">*</span></label>
-                            <select class="form-select" name="deadline" required>
-                                <option value="">Sélectionnez un délai</option>
-                                <option value="2_semaines" {{ old('deadline') == '2_semaines' ? 'selected' : '' }}>2 semaines</option>
-                                <option value="1_mois" {{ old('deadline') == '1_mois' ? 'selected' : '' }}>1 mois</option>
-                                <option value="2_mois" {{ old('deadline') == '2_mois' ? 'selected' : '' }}>2 mois</option>
-                                <option value="3_mois_plus" {{ old('deadline') == '3_mois_plus' ? 'selected' : '' }}>3 mois ou plus</option>
-                                <option value="flexible" {{ old('deadline') == 'flexible' ? 'selected' : '' }}>Flexible</option>
-                            </select>
-                            @error('deadline')<small class="text-danger">{{ $message }}</small>@enderror
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 7: Préférences Design -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="400">
-                    <h3 class="section-title">
-                        <i class="bi bi-palette"></i>
-                        Préférences de Design
-                    </h3>
-                    <div class="mb-3">
-                        <label class="form-label">Style et Ambiance Souhaités</label>
-                        <textarea class="form-control" name="design_preferences" rows="3" placeholder="Ex: Moderne, minimaliste, coloré, professionnel, élégant...">{{ old('design_preferences') }}</textarea>
-                        @error('design_preferences')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Préférences de Couleurs</label>
-                        <input type="text" class="form-control" name="color_preferences" value="{{ old('color_preferences') }}" placeholder="Ex: Bleu et blanc, couleurs de mon logo, tons neutres...">
-                        @error('color_preferences')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Sites de Référence</label>
-                        <textarea class="form-control" name="reference_sites" rows="3" placeholder="Listez les URLs de sites que vous aimez et qui pourraient inspirer votre projet">{{ old('reference_sites') }}</textarea>
-                        <small class="info-text">Cela nous aide à comprendre vos goûts visuels</small>
-                        @error('reference_sites')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                </div>
-
-                <!-- Section 8: Technologies -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="450">
-                    <h3 class="section-title">
-                        <i class="bi bi-code-slash"></i>
-                        Technologies Préférées (Optionnel)
-                    </h3>
-                    <div class="row">
-                        <div class="col-md-6">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="preferred_technologies[]" value="WordPress" id="tech1" {{ is_array(old('preferred_technologies')) && in_array('WordPress', old('preferred_technologies')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="tech1">WordPress</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="preferred_technologies[]" value="Laravel" id="tech2" {{ is_array(old('preferred_technologies')) && in_array('Laravel', old('preferred_technologies')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="tech2">Laravel</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="preferred_technologies[]" value="React" id="tech3" {{ is_array(old('preferred_technologies')) && in_array('React', old('preferred_technologies')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="tech3">React</label>
-                            </div>
-                        </div>
-                        <div class="col-md-6">
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="preferred_technologies[]" value="Vue.js" id="tech4" {{ is_array(old('preferred_technologies')) && in_array('Vue.js', old('preferred_technologies')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="tech4">Vue.js</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="preferred_technologies[]" value="Flutter" id="tech5" {{ is_array(old('preferred_technologies')) && in_array('Flutter', old('preferred_technologies')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="tech5">Flutter (Mobile)</label>
-                            </div>
-                            <div class="form-check">
-                                <input class="form-check-input" type="checkbox" name="preferred_technologies[]" value="Shopify" id="tech6" {{ is_array(old('preferred_technologies')) && in_array('Shopify', old('preferred_technologies')) ? 'checked' : '' }}>
-                                <label class="form-check-label" for="tech6">Shopify</label>
-                            </div>
-                        </div>
-                    </div>
-                    <small class="info-text">Laissez vide si vous n'avez pas de préférence technique</small>
-                </div>
-
-                <!-- Section 9: Public Cible et Concurrence -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="500">
-                    <h3 class="section-title">
-                        <i class="bi bi-people"></i>
-                        Public Cible et Marché
-                    </h3>
-                    <div class="mb-3">
-                        <label class="form-label">Public Cible</label>
-                        <textarea class="form-control" name="target_audience" rows="3" placeholder="Décrivez votre clientèle cible : âge, localisation, centres d'intérêt...">{{ old('target_audience') }}</textarea>
-                        @error('target_audience')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Sites Concurrents</label>
-                        <textarea class="form-control" name="competitors[]" rows="3" placeholder="Listez les URLs de vos principaux concurrents (optionnel)"></textarea>
-                        <small class="info-text">Cela nous aide à analyser votre marché et à vous démarquer</small>
-                    </div>
-                </div>
-
-                <!-- Section 10: Informations Supplémentaires -->
-                <div class="form-section" data-aos="fade-up" data-aos-delay="550">
-                    <h3 class="section-title">
-                        <i class="bi bi-chat-dots"></i>
-                        Informations Supplémentaires
-                    </h3>
-                    <div class="mb-3">
-                        <label class="form-label">Autres Informations ou Questions</label>
-                        <textarea class="form-control" name="additional_info" rows="5" placeholder="Toute autre information qui pourrait nous aider à mieux comprendre votre projet...">{{ old('additional_info') }}</textarea>
-                        @error('additional_info')<small class="text-danger">{{ $message }}</small>@enderror
-                    </div>
-                </div>
-
-                <!-- Submit Button -->
-                <div class="submit-section" data-aos="zoom-in" data-aos-delay="600">
-                    <button type="submit" class="btn-submit" id="submitBtn">
-                        <i class="bi bi-send-fill me-2"></i>
-                        Envoyer Ma Demande de Devis
-                    </button>
-                    <p class="mt-3" style="color: var(--default-color); opacity: 0.7;">
-                        <small><i class="bi bi-shield-check"></i> Vos informations sont sécurisées et confidentielles</small>
-                    </p>
-                </div>
-
-            </form>
-        </div>
+  <fieldset class="q-set">
+    <legend>Vos coordonnées</legend>
+    <div class="q-grid">
+      <div class="q-field">
+        <label for="q-name">Nom complet <span class="q-req" aria-hidden="true">*</span></label>
+        <input class="cf-field" id="q-name" name="full_name" type="text" autocomplete="name" required maxlength="255" value="{{ old('full_name') }}" @error('full_name') aria-invalid="true" @enderror>
+        @error('full_name')<span class="q-error">{{ $hint('full_name') }}</span>@enderror
+      </div>
+      <div class="q-field">
+        <label for="q-email">E-mail <span class="q-req" aria-hidden="true">*</span></label>
+        <input class="cf-field" id="q-email" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="255" value="{{ old('email') }}" @error('email') aria-invalid="true" @enderror>
+        @error('email')<span class="q-error">{{ $hint('email') }}</span>@enderror
+      </div>
+      <div class="q-field">
+        <label for="q-phone">Téléphone ou WhatsApp <span class="q-req" aria-hidden="true">*</span></label>
+        <input class="cf-field" id="q-phone" name="phone" type="tel" autocomplete="tel" required maxlength="20" placeholder="Avec l’indicatif du pays" value="{{ old('phone') }}" @error('phone') aria-invalid="true" @enderror>
+        @error('phone')<span class="q-error">{{ $hint('phone') }}</span>@enderror
+      </div>
+      <div class="q-field">
+        <label for="q-company">Entreprise</label>
+        <input class="cf-field" id="q-company" name="company" type="text" autocomplete="organization" maxlength="255" value="{{ old('company') }}">
+      </div>
+      <div class="q-field">
+        <label for="q-city">Ville <span class="q-req" aria-hidden="true">*</span></label>
+        <input class="cf-field" id="q-city" name="city" type="text" autocomplete="address-level2" required maxlength="255" value="{{ old('city') }}" @error('city') aria-invalid="true" @enderror>
+        @error('city')<span class="q-error">{{ $hint('city') }}</span>@enderror
+      </div>
+      <div class="q-field">
+        <label for="q-country">Pays <span class="q-req" aria-hidden="true">*</span></label>
+        <input class="cf-field" id="q-country" name="country" type="text" autocomplete="country-name" required maxlength="255" value="{{ old('country') }}" @error('country') aria-invalid="true" @enderror>
+        @error('country')<span class="q-error">{{ $hint('country') }}</span>@enderror
+      </div>
     </div>
-</section>
+  </fieldset>
 
-<!-- Modal d'Introduction -->
-<div class="intro-modal" id="introModal">
-    <div class="intro-content">
-        <div class="intro-icon">
-            <i class="bi bi-clock-history"></i>
-        </div>
-        <h2>Bienvenue !</h2>
-        <p>Nous sommes ravis de votre intérêt pour nos services.</p>
-        <p>Ce formulaire détaillé nous permettra de bien comprendre votre projet et vos besoins spécifiques.</p>
-        <p><strong>Temps estimé :</strong> environ 5 minutes</p>
-        <p style="font-size: 0.95rem; opacity: 0.8;">Prenez le temps de remplir les informations avec précision pour recevoir un devis personnalisé et adapté à vos attentes.</p>
-        <button class="btn-start" onclick="closeIntroModal()">
-            <i class="bi bi-arrow-right me-2"></i>Commencer
-        </button>
+  <fieldset class="q-set">
+    <legend>Le projet</legend>
+    <div class="q-grid">
+      <div class="q-field">
+        <label for="q-type">Type de projet <span class="q-req" aria-hidden="true">*</span></label>
+        <select class="cf-field" id="q-type" name="project_type" required @error('project_type') aria-invalid="true" @enderror>
+          <option value="">Choisir</option>
+          @foreach (\App\Models\Quote::PROJECT_TYPES as $value => $label)
+            <option value="{{ $value }}" @selected(old('project_type') === $value)>{{ $value === 'refonte' ? 'Refonte d’un site existant' : $label }}</option>
+          @endforeach
+        </select>
+        @error('project_type')<span class="q-error">{{ $hint('project_type') }}</span>@enderror
+      </div>
+      <div class="q-field">
+        <label for="q-pages">Nombre de pages, à peu près</label>
+        <input class="cf-field" id="q-pages" name="number_of_pages" type="number" min="1" inputmode="numeric" value="{{ old('number_of_pages') }}" @error('number_of_pages') aria-invalid="true" @enderror>
+        @error('number_of_pages')<span class="q-error">{{ $hint('number_of_pages') }}</span>@enderror
+      </div>
+      <div class="q-field q-field--full">
+        <label for="q-desc">Description <span class="q-req" aria-hidden="true">*</span></label>
+        <textarea class="cf-field" id="q-desc" name="project_description" rows="5" required placeholder="À quoi servira le site ou l’application, pour qui, et ce qu’il doit permettre de faire." @error('project_description') aria-invalid="true" @enderror>{{ old('project_description') }}</textarea>
+        @error('project_description')<span class="q-error">{{ $hint('project_description') }}</span>@enderror
+      </div>
+      <label class="q-check q-field--full"><input type="checkbox" name="has_existing_site" value="1" @checked(old('has_existing_site'))><span>J’ai déjà un site</span></label>
+      <div class="q-field q-field--full">
+        <label for="q-url">Adresse du site actuel</label>
+        <input class="cf-field" id="q-url" name="existing_site_url" type="url" inputmode="url" placeholder="https://" value="{{ old('existing_site_url') }}" @error('existing_site_url') aria-invalid="true" @enderror>
+        @error('existing_site_url')<span class="q-error">{{ $hint('existing_site_url') }}</span>@enderror
+      </div>
     </div>
-</div>
+  </fieldset>
 
-<!-- Modal de Confirmation -->
-<div class="success-modal" id="successModal">
-    <div class="success-content">
-        <div class="success-icon">
-            <i class="bi bi-check-circle-fill"></i>
-        </div>
-        <h2>Demande Envoyée avec Succès !</h2>
-        <p>Nous vous remercions pour la confiance que vous nous accordez.</p>
-        <p>Votre demande de devis a été reçue et est en cours de traitement par notre équipe.</p>
-        <p><strong>Prochaines étapes :</strong></p>
-        <ul style="text-align: left; display: inline-block; margin: 20px auto;">
-            <li style="margin-bottom: 10px;">✓ Analyse détaillée de votre projet</li>
-            <li style="margin-bottom: 10px;">✓ Préparation d'un devis personnalisé</li>
-            <li style="margin-bottom: 10px;">✓ Contact sous 24-48 heures maximum</li>
-        </ul>
-        <p style="margin-top: 20px;">Un membre de notre équipe vous contactera dans les plus brefs délais pour discuter de votre projet en détail.</p>
-        <div style="margin-top: 30px;">
-            <p style="font-weight: 600; color: var(--accent-color);">Redirection automatique dans <span id="countdown">5</span> secondes...</p>
-        </div>
+  <fieldset class="q-set">
+    <legend>Fonctionnalités souhaitées</legend>
+    <div class="q-checks">
+      @foreach ($features as $value => $label)
+        <label class="q-check"><input type="checkbox" name="features[]" value="{{ $value }}" @checked($on('features', $value))><span>{{ $label }}</span></label>
+      @endforeach
     </div>
-</div>
+  </fieldset>
 
-<script>
-    // Fermer le modal d'introduction
-    function closeIntroModal() {
-        document.getElementById('introModal').style.display = 'none';
-    }
+  <fieldset class="q-set">
+    <legend>Budget et délai</legend>
+    <div class="q-grid">
+      <div class="q-field">
+        <label for="q-budget">Budget estimé, en euros <span class="q-req" aria-hidden="true">*</span></label>
+        <input class="cf-field" id="q-budget" name="budget_range" type="number" min="100" step="50" inputmode="numeric" required value="{{ old('budget_range') }}" @error('budget_range') aria-invalid="true" @enderror>
+        @error('budget_range')<span class="q-error">{{ $hint('budget_range') }}</span>@enderror
+      </div>
+      <div class="q-field">
+        <label for="q-deadline">Délai souhaité <span class="q-req" aria-hidden="true">*</span></label>
+        <select class="cf-field" id="q-deadline" name="deadline" required @error('deadline') aria-invalid="true" @enderror>
+          <option value="">Choisir</option>
+          @foreach (\App\Models\Quote::DEADLINES as $value => $label)
+            <option value="{{ $value }}" @selected(old('deadline') === $value)>{{ $label }}</option>
+          @endforeach
+        </select>
+        @error('deadline')<span class="q-error">{{ $hint('deadline') }}</span>@enderror
+      </div>
+    </div>
+    <p class="q-sub">En plus du développement</p>
+    <div class="q-checks">
+      @foreach ($extras as $name => [$label, $note])
+        <label class="q-check"><input type="checkbox" name="{{ $name }}" value="1" @checked(old($name))><span>{{ $label }}<small>{{ $note }}</small></span></label>
+      @endforeach
+    </div>
+  </fieldset>
 
-    // Gestion de la soumission du formulaire
-    document.querySelector('form').addEventListener('submit', function(e) {
-        e.preventDefault();
-        
-        // Afficher le modal de succès
-        document.getElementById('successModal').style.display = 'flex';
-        
-        // Countdown et redirection
-        let seconds = 5;
-        const countdownElement = document.getElementById('countdown');
-        
-        const interval = setInterval(function() {
-            seconds--;
-            countdownElement.textContent = seconds;
-            
-            if (seconds <= 0) {
-                clearInterval(interval);
-                // Soumettre le formulaire
-                e.target.submit();
-            }
-        }, 1000);
-    });
-</script>
+  <details class="q-set q-more" @if ($errors->hasAny(['design_preferences', 'color_preferences', 'reference_sites', 'preferred_technologies', 'target_audience', 'competitors', 'additional_info'])) open @endif>
+    <summary>Préférences et précisions <span>facultatif</span><i class="bi bi-plus-lg" aria-hidden="true"></i></summary>
+    <div class="q-grid">
+      <div class="q-field q-field--full">
+        <label for="q-style">Style souhaité</label>
+        <textarea class="cf-field" id="q-style" name="design_preferences" rows="3" placeholder="Sobre, coloré, chaleureux…">{{ old('design_preferences') }}</textarea>
+      </div>
+      <div class="q-field q-field--full">
+        <label for="q-colors">Couleurs</label>
+        <input class="cf-field" id="q-colors" name="color_preferences" type="text" placeholder="Celles de votre logo, par exemple" value="{{ old('color_preferences') }}">
+      </div>
+      <div class="q-field q-field--full">
+        <label for="q-refs">Sites que vous aimez</label>
+        <textarea class="cf-field" id="q-refs" name="reference_sites" rows="3" placeholder="Une adresse par ligne">{{ old('reference_sites') }}</textarea>
+      </div>
+      <div class="q-field q-field--full">
+        <span class="q-label">Technologie imposée, s’il y en a une</span>
+        <div class="q-checks q-checks--3">
+          @foreach ($techs as $tech)
+            <label class="q-check"><input type="checkbox" name="preferred_technologies[]" value="{{ $tech }}" @checked($on('preferred_technologies', $tech))><span>{{ $tech }}</span></label>
+          @endforeach
+        </div>
+      </div>
+      <div class="q-field q-field--full">
+        <label for="q-audience">Public visé</label>
+        <textarea class="cf-field" id="q-audience" name="target_audience" rows="3">{{ old('target_audience') }}</textarea>
+      </div>
+      <div class="q-field q-field--full">
+        <label for="q-competitors">Concurrents</label>
+        <textarea class="cf-field" id="q-competitors" name="competitors[]" rows="3" placeholder="Une adresse par ligne">{{ is_array(old('competitors')) ? implode("\n", old('competitors')) : '' }}</textarea>
+      </div>
+      <div class="q-field q-field--full">
+        <label for="q-more">Autre chose à préciser</label>
+        <textarea class="cf-field" id="q-more" name="additional_info" rows="4">{{ old('additional_info') }}</textarea>
+      </div>
+    </div>
+  </details>
 
+  <div class="q-submit">
+    <button class="btn-main" type="submit">Envoyer la demande <i class="bi bi-send" aria-hidden="true"></i></button>
+    <p>Vos coordonnées servent seulement à vous répondre.</p>
+  </div>
+</form>
 @endsection

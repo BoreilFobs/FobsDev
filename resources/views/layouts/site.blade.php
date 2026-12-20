@@ -85,17 +85,16 @@
   <a class="skip" href="#main">{{ $ui['skip'] }}</a>
 
   <div class="boot" aria-hidden="true" data-boot>
-    <div class="boot-lines">
-      @foreach ($ui['boot'] as $line)<p>{!! $line !!}</p>@endforeach
+    <div class="boot-inner">
+      <p class="boot-mark">BF.</p>
       <div class="boot-bar"><i data-boot-bar></i></div>
     </div>
   </div>
 
   <div id="cursor" aria-hidden="true"></div>
   <div id="cursor-ring" aria-hidden="true"></div>
-  <div class="orbs" aria-hidden="true"><div class="orb orb-1"></div><div class="orb orb-2"></div><div class="orb orb-3"></div></div>
   <div class="grid-bg" aria-hidden="true"></div>
-  <div class="grid-glow" aria-hidden="true"></div>
+  @include('partials.floaters')
 
   <header id="topbar">
     <a class="logo-text" href="#accueil" data-go="0" aria-label="{{ $ui['home'] }}">BF.</a>

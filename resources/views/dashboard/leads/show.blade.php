@@ -15,7 +15,7 @@
             </div>
         </x-slot:meta>
         <x-slot:actions>
-            <a href="{{ route('dashboard.leads.edit', $lead) }}" class="btn btn-gradient"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
+            <a href="{{ route('dashboard.leads.edit', $lead) }}" class="btn btn-primary"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
             <a href="{{ $lead->maps_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="bi bi-geo-alt" aria-hidden="true"></i>Google Maps</a>
             @if($lead->website_url)
                 <a href="{{ $lead->website_url }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="bi bi-globe2" aria-hidden="true"></i>Site web</a>

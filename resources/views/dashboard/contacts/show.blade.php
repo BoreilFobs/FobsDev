@@ -9,7 +9,7 @@
             <div class="chips mt-2"><span class="badge bg-{{ $contact->status_color }}">{{ $contact->status_label }}</span></div>
         </x-slot:meta>
         <x-slot:actions>
-            <a href="mailto:{{ $contact->email }}?subject={{ rawurlencode('Re: '.$contact->subject) }}" class="btn btn-gradient"><i class="bi bi-reply" aria-hidden="true"></i>Répondre par e-mail</a>
+            <a href="mailto:{{ $contact->email }}?subject={{ rawurlencode('Re: '.$contact->subject) }}" class="btn btn-primary"><i class="bi bi-reply" aria-hidden="true"></i>Répondre par e-mail</a>
         </x-slot:actions>
     </x-admin.page-head>
 

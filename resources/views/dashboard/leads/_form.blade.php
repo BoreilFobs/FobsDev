@@ -119,7 +119,7 @@
         <div class="col-12">
             <div class="form-actions">
                 <a href="{{ $l ? route('dashboard.leads.show', $l) : route('dashboard.leads.index') }}" class="btn btn-outline-secondary">Annuler</a>
-                <button type="submit" class="btn btn-gradient"><i class="bi bi-check-lg" aria-hidden="true"></i>{{ $l ? 'Enregistrer les modifications' : 'Créer le lead' }}</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i>{{ $l ? 'Enregistrer les modifications' : 'Créer le lead' }}</button>
             </div>
         </div>
     </div>

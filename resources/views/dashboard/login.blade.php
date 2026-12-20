@@ -50,7 +50,7 @@
                     <input class="form-check-input" type="checkbox" id="remember" name="remember" checked>
                     <label class="form-check-label" for="remember">Rester connecté sur cet appareil</label>
                 </div>
-                <button type="submit" class="btn btn-gradient w-100"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>Se connecter</button>
+                <button type="submit" class="btn btn-primary w-100"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i>Se connecter</button>
             </form>
 
             <p class="text-center mt-4 mb-0">

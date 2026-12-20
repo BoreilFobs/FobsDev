@@ -1,6 +1,6 @@
-// fobs.dev, on the Reeves template: its full-screen deck (wheel, keys, swipe, side dots), cursor, orbs and
-// modal, rewritten without jQuery, plus the interactive layer (boot, typed stack, tilt, magnetic buttons,
-// grid spotlight, counters, sounds). Phones and reduced motion get a normal scrolling page.
+// fobs.dev, on the Reeves template: its full-screen deck (wheel, keys, swipe, side dots), cursor and modal,
+// rewritten without jQuery, plus the interactive layer (intro, name reveal, photo tilt, magnetic buttons,
+// sounds). Phones and reduced motion get a normal scrolling page.
 import gsap from 'gsap';
 import { initSound, play } from './sound.js';
 
@@ -17,12 +17,11 @@ let animating = false;
 let modalOpen = false;
 
 initSound();
-typer();
 modal();
 contact();
 links();
 deckInput();
-if (fine && !reduce) { cursor(); spotlight(); orbs(); magnetic(); tilt(); }
+if (fine && !reduce) { cursor(); magnetic(); tilt(); floaters(); }
 if (!reduce) scrollReveals();
 
 // Moving between the deck and the scrolling page when the window crosses the breakpoint.
@@ -37,12 +36,15 @@ boot().then(() => {
   const start = slides.findIndex((s) => '#' + s.id === location.hash);
   if (start > 0 && isDeck()) jump(start);
   if (reduce) return;
-  gsap.fromTo('#accueil .section-content', { y: 50, opacity: 0 }, { y: 0, opacity: 1, duration: 1.1, ease: 'power3.out', delay: 0.1 });
+  // the name rises out of its masks, then the sentence and the buttons
+  gsap.timeline({ delay: 0.1 })
+    .fromTo('.home-name .line > span', { yPercent: 105 }, { yPercent: 0, duration: 0.9, stagger: 0.12, ease: 'power4.out' })
+    .fromTo('.home-role, .home-cta', { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, stagger: 0.1, ease: 'power3.out' }, '-=0.45');
   gsap.fromTo('#topbar', { y: -30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: 'power3.out', delay: 0.3 });
   if (isDeck()) gsap.fromTo('#main-nav, .deck-meta', { x: 30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.8, ease: 'power3.out', delay: 0.5 });
 });
 
-/* ---------- Boot: first visit of the session, about a second and a half ---------- */
+/* ---------- Intro: first visit of the session, about a second and a half ---------- */
 function boot() {
   const el = $('[data-boot]');
   if (!el || !root.classList.contains('boot-on')) return Promise.resolve();
@@ -50,8 +52,8 @@ function boot() {
   el.style.animation = 'none';
   return new Promise((resolve) => {
     gsap.timeline({ onComplete: () => { root.classList.remove('boot-on'); resolve(); } })
-      .to($$('.boot-lines p', el), { opacity: 1, duration: 0.01, stagger: 0.22 })
-      .to('[data-boot-bar]', { scaleX: 1, duration: 1.1, ease: 'power2.inOut' }, 0)
+      .from('.boot-mark', { opacity: 0, y: 12, duration: 0.5, ease: 'power3.out' })
+      .to('[data-boot-bar]', { scaleX: 1, duration: 1, ease: 'power2.inOut' }, 0.1)
       .to(el, { yPercent: -100, duration: 0.6, ease: 'power4.inOut' }, '+=0.15');
   });
 }
@@ -73,6 +75,7 @@ function goTo(idx) {
   next.scrollTop = 0;
   gsap.fromTo(nextC, { y: dir * 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, ease: 'power3.out', delay: 0.25, onComplete: () => { animating = false; } });
   enter(next, 0.35);
+  gsap.to('.floaters', { y: idx * -12, duration: 1.2, ease: 'power3.out' });
   current = idx;
   updateNav();
   history.replaceState(null, '', '#' + next.id);
@@ -93,18 +96,11 @@ function updateNav() {
   $('[data-bar]')?.style.setProperty('--p', current + 1);
 }
 
-// What each screen does when it arrives: cards rise one after the other, numbers count, bars fill.
+// What each screen does when it arrives: its items rise one after the other, the diploma line draws.
 function enter(slide, delay = 0) {
   if (reduce) return;
   $$('[data-stagger]', slide).forEach((group) => {
-    gsap.fromTo(group.children, { y: 30, opacity: 0 }, { y: 0, opacity: 1, duration: 0.6, stagger: 0.07, ease: 'power3.out', delay, overwrite: true });
-  });
-  $$('[data-count-to]', slide).forEach((el) => {
-    const n = { v: 0 };
-    gsap.to(n, { v: +el.dataset.countTo, duration: 1.4, ease: 'power2.out', delay, onUpdate: () => { el.textContent = Math.round(n.v); } });
-  });
-  $$('[data-bar]', slide).forEach((el, i) => {
-    gsap.fromTo(el, { scaleX: 0 }, { scaleX: getComputedStyle(el).getPropertyValue('--w') || 1, duration: 1.3, ease: 'power3.out', delay: delay + 0.1 + i * 0.08 });
+    gsap.fromTo(group.children, { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.55, stagger: 0.06, ease: 'power3.out', delay, overwrite: true });
   });
   const line = $('[data-degrees]', slide);
   if (line) gsap.fromTo(line, { '--line': 0 }, { '--line': 1, duration: 1.2, ease: 'power2.inOut', delay });
@@ -158,7 +154,7 @@ function links() {
 function scrollReveals() {
   const seen = new WeakSet();
   // hidden only once the script is here, so the page never ships blank
-  if (!isDeck()) slides.slice(1).forEach((s) => $$('[data-stagger]', s).forEach((g) => gsap.set(g.children, { opacity: 0, y: 30 })));
+  if (!isDeck()) slides.slice(1).forEach((s) => $$('[data-stagger]', s).forEach((g) => gsap.set(g.children, { opacity: 0, y: 20 })));
   const io = new IntersectionObserver((entries) => {
     entries.forEach((en) => {
       if (!en.isIntersecting || isDeck() || seen.has(en.target)) return;
@@ -167,24 +163,6 @@ function scrollReveals() {
     });
   }, { threshold: 0.2 });
   slides.slice(1).forEach((s) => io.observe(s));
-}
-
-/* ---------- Typed stack in the hero ---------- */
-function typer() {
-  const el = $('[data-type]');
-  if (!el || reduce) return;
-  const words = JSON.parse(el.dataset.type);
-  let w = 0;
-  const type = (word) => gsap.to({ n: 0 }, { n: word.length, duration: word.length * 0.07, ease: 'none', onUpdate() { el.textContent = word.slice(0, Math.round(this.targets()[0].n)); } });
-  const erase = (word) => gsap.to({ n: word.length }, { n: 0, duration: word.length * 0.035, ease: 'none', onUpdate() { el.textContent = word.slice(0, Math.round(this.targets()[0].n)); } });
-  const loop = () => {
-    const word = words[w];
-    const next = words[(w + 1) % words.length];
-    gsap.timeline({ onComplete: () => { w = (w + 1) % words.length; loop(); } })
-      .add(erase(word), '+=1.8')
-      .add(type(next), '+=0.15');
-  };
-  loop();
 }
 
 /* ---------- Template cursor, now with GSAP ---------- */
@@ -198,27 +176,17 @@ function cursor() {
   addEventListener('pointermove', (e) => { dx(e.clientX); dy(e.clientY); rx(e.clientX); ry(e.clientY); document.body.classList.add('has-pointer'); }, { passive: true });
   document.addEventListener('pointerleave', () => document.body.classList.remove('has-pointer'));
   document.addEventListener('pointerover', (e) => {
-    document.body.classList.toggle('is-hovering', !!e.target.closest('a, button, [data-card], .tech, .service-card, .degree, input, textarea'));
+    document.body.classList.toggle('is-hovering', !!e.target.closest('a, button, [data-card], input, textarea'));
   });
 }
 
-// A soft light follows the pointer across the template's grid.
-function spotlight() {
-  let raf = 0, x = 0, y = 0;
-  addEventListener('pointermove', (e) => {
-    x = e.clientX; y = e.clientY;
-    if (raf) return;
-    raf = requestAnimationFrame(() => { root.style.setProperty('--mx', x + 'px'); root.style.setProperty('--my', y + 'px'); raf = 0; });
-  }, { passive: true });
-}
-
-// Template: the orbs drift against the pointer.
-function orbs() {
-  const o = [[$('.orb-1'), 40], [$('.orb-2'), -30], [$('.orb-3'), 20]].map(([el, k]) => [gsap.quickTo(el, 'x', { duration: 2, ease: 'power1.out' }), gsap.quickTo(el, 'y', { duration: 2, ease: 'power1.out' }), k]);
+// The background marks lean away from the pointer, the nearer ones (bigger depth) more.
+function floaters() {
+  const marks = $$('.fl').map((el) => [gsap.quickTo(el, 'x', { duration: 1.6, ease: 'power2.out' }), gsap.quickTo(el, 'y', { duration: 1.6, ease: 'power2.out' }), +el.dataset.depth || 10]);
   addEventListener('pointermove', (e) => {
     const cx = e.clientX / innerWidth - 0.5;
     const cy = e.clientY / innerHeight - 0.5;
-    o.forEach(([x, y, k]) => { x(cx * k); y(cy * k); });
+    marks.forEach(([x, y, d]) => { x(cx * -d); y(cy * -d); });
   }, { passive: true });
 }
 
@@ -235,7 +203,7 @@ function magnetic() {
   });
 }
 
-// Cards lean toward the pointer.
+// The photo leans toward the pointer.
 function tilt() {
   $$('[data-tilt]').forEach((el) => {
     el.addEventListener('pointermove', (e) => {

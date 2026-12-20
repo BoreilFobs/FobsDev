@@ -6,14 +6,14 @@
 @section('content')
     <x-admin.page-head title="Portfolio" subtitle="Les projets affichés sur les pages de réalisation du site.">
         <x-slot:actions>
-            <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-gradient"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter un projet</a>
+            <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter un projet</a>
         </x-slot:actions>
     </x-admin.page-head>
 
     <section class="card">
         @if($portfolioItems->isEmpty())
             <x-admin.empty icon="collection" text="Aucun projet dans le portfolio.">
-                <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-gradient mt-2"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter le premier projet</a>
+                <a href="{{ route('dashboard.portfolio.create') }}" class="btn btn-primary mt-2"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter le premier projet</a>
             </x-admin.empty>
         @else
             <div class="card-body p-0">

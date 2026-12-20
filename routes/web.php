@@ -21,7 +21,8 @@ Route::post('/contact', [ContactController::class, 'store'])->name('contact.stor
 
 // Dynamic portfolio detail pages
 Route::get('/{slug}', function ($slug) {
-    $portfolioItem = \App\Models\PortfolioItem::where('slug', $slug)->firstOrFail();
+    // hidden projects (Masqué in the dashboard) stay off the public site
+    $portfolioItem = \App\Models\PortfolioItem::active()->where('slug', $slug)->firstOrFail();
     return view('portfolio.show', compact('portfolioItem'));
 })->where('slug', '^(?!admin|dashboard|devis|contact|en$).*$')->name('portfolio.show');
 

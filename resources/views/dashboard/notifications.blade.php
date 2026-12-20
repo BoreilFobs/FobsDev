@@ -18,7 +18,7 @@
                         Vérification de l’autorisation…
                     </p>
                     <div class="d-flex flex-wrap gap-2">
-                        <button type="button" id="enable-notifications-btn" class="btn btn-gradient" hidden><i class="bi bi-bell" aria-hidden="true"></i>Activer les notifications</button>
+                        <button type="button" id="enable-notifications-btn" class="btn btn-primary" hidden><i class="bi bi-bell" aria-hidden="true"></i>Activer les notifications</button>
                         <button type="button" id="test-notification-btn" class="btn btn-outline-primary" hidden><i class="bi bi-send" aria-hidden="true"></i>Envoyer une notification de test</button>
                     </div>
                     <p class="form-text mt-3 mb-0">Le navigateur demande votre accord la première fois. S’il a été refusé, autorisez fobs.dev dans les réglages du site.</p>
