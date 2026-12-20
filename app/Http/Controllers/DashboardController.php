@@ -29,7 +29,14 @@ class DashboardController extends Controller
             ->sortBy(fn ($i) => $i['date']->format('Ymd'))->values();
         [$now, $later] = $agenda->partition(fn ($i) => $i['date']->lte(today()));
 
-        $month = [today()->startOfMonth(), today()->endOfMonth()];
+        // the trends: twelve months up to this one, twelve weeks up to this one
+        $start = today()->startOfMonth()->subMonths(11);
+        $months = collect(range(0, 11))->map(fn ($i) => $start->copy()->addMonths($i)->locale('fr'));
+        $weekStart = today()->startOfWeek()->subWeeks(11);
+        $doneByWeek = array_fill(0, 12, 0);
+        Task::whereNotNull('done_at')->where('done_at', '>=', $weekStart)->pluck('done_at')
+            ->each(function ($at) use (&$doneByWeek, $weekStart) { $doneByWeek[min(11, intdiv((int) $weekStart->diffInDays($at), 7))]++; });
+        $leadsByStatus = Lead::toBase()->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
 
         return view('dashboard.index', [
             'now' => $now,
@@ -38,10 +45,17 @@ class DashboardController extends Controller
             'newQuotes' => Quote::where('status', 'nouveau')->latest()->take(5)->get(),
             'newMessages' => Contact::important()->where('status', 'nouveau')->latest()->take(5)->get(),
             'deliveries' => Project::where('status', 'en_cours')->whereNotNull('due_on')->whereDate('due_on', '<=', today()->addDays(14))->orderBy('due_on')->get(),
-            'income' => (float) Payment::whereBetween('paid_on', $month)->sum('amount'),
-            'spent' => (float) Expense::whereBetween('spent_on', $month)->sum('amount'),
             'toReceive' => Project::where('status', '!=', 'annule')->withSum('payments', 'amount')->get()->sum('balance'),
             'subjects' => TaskController::subjects(),
+            'months' => $months,
+            'income' => monthly_totals(Payment::query(), 'paid_on', $start, 12, 'amount'),
+            'spent' => monthly_totals(Expense::query(), 'spent_on', $start, 12, 'amount'),
+            'newLeads' => monthly_totals(Lead::query(), 'created_at', $start, 12),
+            'newQuoteRequests' => monthly_totals(Quote::query(), 'created_at', $start, 12),
+            'newProjects' => monthly_totals(Project::query(), 'created_at', $start, 12),
+            'weeks' => collect(range(0, 11))->map(fn ($i) => $weekStart->copy()->addWeeks($i)->locale('fr')),
+            'doneByWeek' => $doneByWeek,
+            'pipeline' => collect(Lead::getStatuses())->map(fn ($label, $status) => ['label' => $label, 'count' => (int) ($leadsByStatus[$status] ?? 0)]),
         ]);
     }
 

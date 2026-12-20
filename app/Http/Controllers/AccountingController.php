@@ -32,10 +32,15 @@ class AccountingController extends Controller
             ->concat($auto->map(fn ($g) => ['kind' => 'auto', 'date' => $g->max('spent_on'), 'model' => $g->sortByDesc('spent_on')->first(), 'items' => $g->sortByDesc('spent_on')->values()])->values())
             ->sortByDesc(fn ($e) => $e['date']->format('Ymd').str_pad($e['model']->id, 9, '0', STR_PAD_LEFT))->values();
 
-        // the twelve months of the year, for the table under the month
-        $yearIn = Payment::whereYear('paid_on', $month->year)->get(['paid_on', 'amount'])->groupBy(fn ($p) => $p->paid_on->month);
-        $yearOut = Expense::whereYear('spent_on', $month->year)->get(['spent_on', 'amount'])->groupBy(fn ($e) => $e->spent_on->month);
-        $year = collect(range(1, 12))->map(fn ($m) => ['month' => $month->copy()->month($m), 'in' => (float) ($yearIn[$m] ?? collect())->sum('amount'), 'out' => (float) ($yearOut[$m] ?? collect())->sum('amount')]);
+        // the twelve months of the year, for the chart and its table
+        $january = $month->copy()->startOfYear();
+        $year = ['in' => monthly_totals(Payment::query(), 'paid_on', $january, 12, 'amount'), 'out' => monthly_totals(Expense::query(), 'spent_on', $january, 12, 'amount')];
+        $before = $month->copy()->subMonth();
+        $last = [
+            'label' => ucfirst($before->locale('fr')->isoFormat('MMMM')),
+            'in' => (float) Payment::whereBetween('paid_on', [$before->copy()->startOfMonth(), $before->copy()->endOfMonth()])->sum('amount'),
+            'out' => (float) Expense::whereBetween('spent_on', [$before->copy()->startOfMonth(), $before->copy()->endOfMonth()])->sum('amount'),
+        ];
 
         return view('dashboard.accounting.index', [
             'month' => $month,
@@ -44,6 +49,7 @@ class AccountingController extends Controller
             'byCategory' => $expenses->groupBy('category')->map->sum('amount')->sortDesc(),
             'entries' => $entries,
             'year' => $year,
+            'last' => $last,
             'toReceive' => Project::where('status', '!=', 'annule')->withSum('payments', 'amount')->get()->sum('balance'),
             'recurring' => RecurringExpense::orderByDesc('active')->orderBy('label')->get(),
             'projects' => Project::orderByDesc('id')->pluck('title', 'id'),
@@ -51,8 +57,12 @@ class AccountingController extends Controller
         ]);
     }
 
+    /** The "Ajouter une dépense" window: a one-off expense, or a recurring one when kind is recurrente. */
     public function storeExpense(Request $request)
     {
+        if ($request->input('kind') === 'recurrente') {
+            return $this->storeRecurring($request);
+        }
         Expense::create($this->expense($request));
 
         return back()->with('success', 'Dépense enregistrée.');

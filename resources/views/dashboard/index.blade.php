@@ -11,6 +11,22 @@
         </x-slot:actions>
     </x-admin.page-head>
 
+    @php
+        $short = $months->map(fn ($m) => $m->isoFormat('MMM'))->all();
+        $long = $months->map(fn ($m) => ucfirst($m->isoFormat('MMMM YYYY')))->all();
+        $result = array_map(fn ($in, $out) => $in - $out, $income, $spent);
+        $previous = ucfirst($months[10]->isoFormat('MMMM'));
+        $thisMonth = $months[11]->isoFormat('MMMM');
+        $period = 'de '.$months[0]->isoFormat('MMMM YYYY').' à '.$months[11]->isoFormat('MMMM YYYY');
+    @endphp
+
+    <div class="stats">
+        <x-admin.stat icon="arrow-down-left" :label="'Encaissé en '.$thisMonth" :value="money($income[11])" :sub="$previous.' : '.money($income[10])" :spark="$income" :href="route('dashboard.accounting.index')" />
+        <x-admin.stat icon="arrow-up-right" :label="'Dépensé en '.$thisMonth" :value="money($spent[11])" :sub="$previous.' : '.money($spent[10])" :spark="$spent" :href="route('dashboard.accounting.index')" />
+        <x-admin.stat icon="calculator" label="Résultat du mois" :value="money($result[11])" :sub="$previous.' : '.money($result[10])" :spark="$result" />
+        <x-admin.stat icon="hourglass-split" label="Reste à encaisser" :value="money($toReceive)" sub="Sur tous les projets" :href="route('dashboard.projects.index')" />
+    </div>
+
     <section class="card mb-3">
         <div class="card-body">
             <x-admin.task-add :subjects="$subjects" :due="today()->toDateString()" />
@@ -73,21 +89,6 @@
                 @endif
             </section>
 
-            <section class="card">
-                <div class="card-header">
-                    <h5><i class="bi bi-cash-coin" aria-hidden="true"></i>Ce mois-ci</h5>
-                    <a href="{{ route('dashboard.accounting.index') }}" class="btn btn-sm btn-outline-secondary">Comptabilité</a>
-                </div>
-                <div class="card-body">
-                    <dl class="money-sum">
-                        <div><dt>Encaissé</dt><dd class="is-in">{{ money($income) }}</dd></div>
-                        <div><dt>Dépensé</dt><dd class="is-out">{{ money($spent) }}</dd></div>
-                        <div><dt>Résultat</dt><dd>{{ money($income - $spent) }}</dd></div>
-                        <div><dt>Reste à encaisser</dt><dd>{{ money($toReceive) }}</dd></div>
-                    </dl>
-                </div>
-            </section>
-
             @if($deliveries->isNotEmpty())
                 <section class="card">
                     <div class="card-header"><h5><i class="bi bi-truck" aria-hidden="true"></i>Livraisons des 2 prochaines semaines</h5></div>
@@ -100,5 +101,40 @@
                 </section>
             @endif
         </div>
+    </div>
+
+    <h3 class="section-title">Tendances sur 12 mois</h3>
+    <div class="chart-grid">
+        <x-admin.chart title="Encaissé et dépensé" icon="cash-coin" :labels="$short" :full="$long" :summary="'Encaissé et dépensé par mois, '.$period.'.'"
+            :series="[['name' => 'Encaissé', 'values' => $income, 'color' => 1], ['name' => 'Dépensé', 'values' => $spent, 'color' => 2]]">
+            <x-slot:actions><a href="{{ route('dashboard.accounting.index') }}" class="btn btn-sm btn-outline-secondary">Comptabilité</a></x-slot:actions>
+        </x-admin.chart>
+
+        <x-admin.chart title="Nouveaux clients" icon="people" type="lines" unit="count" :labels="$short" :full="$long" :summary="'Prospects ajoutés, demandes de devis et projets lancés par mois, '.$period.'.'"
+            :series="[['name' => 'Prospects ajoutés', 'values' => $newLeads, 'color' => 1], ['name' => 'Demandes de devis', 'values' => $newQuoteRequests, 'color' => 2], ['name' => 'Projets lancés', 'values' => $newProjects, 'color' => 3]]" />
+
+        <section class="card">
+            <div class="card-header">
+                <h5><i class="bi bi-funnel" aria-hidden="true"></i>Prospects par étape</h5>
+                <a href="{{ route('dashboard.leads.board') }}" class="btn btn-sm btn-outline-secondary">Tableau</a>
+            </div>
+            <div class="card-body">
+                @php $most = max(1, $pipeline->max('count')); @endphp
+                <ul class="hbars">
+                    @foreach($pipeline as $stage)
+                        <li>
+                            <span>{{ $stage['label'] }}</span>
+                            <b>{{ $stage['count'] }}</b>
+                            <span class="hbar" aria-hidden="true"><i style="width: {{ $stage['count'] ? max(1, round($stage['count'] / $most * 100)) : 0 }}%"></i></span>
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        </section>
+
+        <x-admin.chart title="Tâches terminées par semaine" icon="check2-square" unit="count" :labels="$weeks->map(fn ($w) => $w->format('d/m'))->all()" :full="$weeks->map(fn ($w) => 'Semaine du '.$w->isoFormat('D MMMM'))->all()" :summary="'Tâches terminées chaque semaine, sur les 12 dernières semaines.'"
+            :series="[['name' => 'Tâches terminées', 'values' => $doneByWeek, 'color' => 1]]">
+            <x-slot:actions><a href="{{ route('dashboard.tasks.index') }}" class="btn btn-sm btn-outline-secondary">Tâches</a></x-slot:actions>
+        </x-admin.chart>
     </div>
 @endsection

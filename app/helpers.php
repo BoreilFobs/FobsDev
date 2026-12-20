@@ -40,3 +40,23 @@ if (! function_exists('whatsapp_url')) {
         return strlen($digits) >= 8 ? "https://wa.me/{$digits}" : null;
     }
 }
+
+if (! function_exists('monthly_totals')) {
+    /**
+     * One figure per month for $months months from $from (oldest first): the sum of $sum, or the number of rows,
+     * by the month of $dateColumn. Grouped in PHP, so it works the same on MySQL and SQLite.
+     */
+    function monthly_totals(Illuminate\Database\Eloquent\Builder $query, string $dateColumn, Carbon\CarbonInterface $from, int $months, ?string $sum = null): array
+    {
+        $from = $from->copy()->startOfMonth();
+        $totals = array_fill(0, $months, 0.0);
+        $query->whereBetween($dateColumn, [$from, $from->copy()->addMonths($months)->subSecond()])
+            ->get(array_filter([$dateColumn, $sum]))
+            ->each(function ($row) use (&$totals, $from, $dateColumn, $sum) {
+                $day = Carbon\Carbon::parse($row->getRawOriginal($dateColumn));
+                $totals[($day->year - $from->year) * 12 + $day->month - $from->month] += $sum ? (float) $row->{$sum} : 1;
+            });
+
+        return $totals;
+    }
+}

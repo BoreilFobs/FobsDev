@@ -31,7 +31,10 @@
         <div class="col-12 col-lg-8 d-grid gap-3 align-content-start">
             @if($project->client_name || $project->amount > 0 || $project->payments->isNotEmpty())
             <section class="card" id="paiements">
-                <div class="card-header"><h5><i class="bi bi-cash-coin" aria-hidden="true"></i>Paiements</h5></div>
+                <div class="card-header">
+                    <h5><i class="bi bi-cash-coin" aria-hidden="true"></i>Paiements</h5>
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#nouveau-paiement"><i class="bi bi-plus-lg" aria-hidden="true"></i>Enregistrer un paiement</button>
+                </div>
                 <div class="card-body">
                     <dl class="money-sum">
                         <div><dt>Prix convenu</dt><dd>{{ money($project->amount) }}</dd></div>
@@ -39,29 +42,6 @@
                         <div><dt>Reste à payer</dt><dd @class(['is-out' => $project->balance > 0])>{{ money($project->balance) }}</dd></div>
                     </dl>
                     <span class="paid-bar paid-bar--lg" role="img" aria-label="Payé à {{ $pct }} %"><i style="width: {{ $pct }}%"></i></span>
-
-                    <form action="{{ route('dashboard.payments.store', $project) }}" method="POST" class="inline-form mt-3">
-                        @csrf
-                        <div>
-                            <label class="form-label" for="p-amount">Montant reçu</label>
-                            <input class="form-control @error('amount') is-invalid @enderror" type="number" id="p-amount" name="amount" min="0.01" step="any" inputmode="decimal" required value="{{ old('amount', $project->balance > 0 ? $project->balance + 0 : '') }}">
-                        </div>
-                        <div>
-                            <label class="form-label" for="p-date">Le</label>
-                            <input class="form-control" type="date" id="p-date" name="paid_on" required value="{{ old('paid_on', today()->toDateString()) }}" max="{{ today()->toDateString() }}">
-                        </div>
-                        <div>
-                            <label class="form-label" for="p-method">Moyen</label>
-                            <select class="form-select" id="p-method" name="method">
-                                @foreach(App\Models\Payment::METHODS as $value => $label)<option value="{{ $value }}" @selected(old('method') === $value)>{{ $label }}</option>@endforeach
-                            </select>
-                        </div>
-                        <div class="inline-form-wide">
-                            <label class="form-label" for="p-note">Note <span class="text-muted fw-normal">(facultatif)</span></label>
-                            <input class="form-control" id="p-note" name="note" maxlength="255" placeholder="Acompte de 50 %" value="{{ old('note') }}">
-                        </div>
-                        <button type="submit" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Enregistrer le paiement</button>
-                    </form>
                 </div>
 
                 @if($project->payments->isNotEmpty())
@@ -134,4 +114,36 @@
             </form>
         </div>
     </div>
+    <x-admin.modal id="nouveau-paiement" :title="'Paiement pour '.$project->title" :open="$errors->hasAny(['amount', 'paid_on', 'method', 'note'])">
+        <form action="{{ route('dashboard.payments.store', $project) }}" method="POST">
+            @csrf
+            <div class="modal-body row g-3">
+                <div class="col-sm-6">
+                    <label class="form-label" for="p-amount">Montant reçu, en {{ App\Models\Setting::get('currency', 'FCFA') }}</label>
+                    <input class="form-control @error('amount') is-invalid @enderror" type="number" id="p-amount" name="amount" min="0.01" step="any" inputmode="decimal" required value="{{ old('amount', $project->balance > 0 ? $project->balance + 0 : '') }}">
+                    @error('amount')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                    @if($project->balance > 0)<span class="form-text">Reste à payer : {{ money($project->balance) }}</span>@endif
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label" for="p-date">Reçu le</label>
+                    <input class="form-control @error('paid_on') is-invalid @enderror" type="date" id="p-date" name="paid_on" required value="{{ old('paid_on', today()->toDateString()) }}" max="{{ today()->toDateString() }}">
+                    @error('paid_on')<div class="invalid-feedback">{{ $message }}</div>@enderror
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label" for="p-method">Moyen</label>
+                    <select class="form-select" id="p-method" name="method">
+                        @foreach(App\Models\Payment::METHODS as $value => $label)<option value="{{ $value }}" @selected(old('method') === $value)>{{ $label }}</option>@endforeach
+                    </select>
+                </div>
+                <div class="col-sm-6">
+                    <label class="form-label" for="p-note">Note <span class="text-muted fw-normal">(facultatif)</span></label>
+                    <input class="form-control" id="p-note" name="note" maxlength="255" placeholder="Acompte de 50 %" value="{{ old('note') }}">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i>Enregistrer le paiement</button>
+            </div>
+        </form>
+    </x-admin.modal>
 @endsection

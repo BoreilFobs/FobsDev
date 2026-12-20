@@ -9,5 +9,5 @@
             @if($lead->contact_phone)<a href="tel:{{ preg_replace('/[^\d+]/', '', $lead->contact_phone) }}"><i class="bi bi-telephone" aria-hidden="true"></i>{{ $lead->contact_phone }}</a>@endif
         </span>
     </div>
-    <a href="{{ route('dashboard.leads.show', $lead) }}#journal" class="btn btn-sm btn-outline-primary">Noter l’échange</a>
+    <a href="{{ route('dashboard.leads.show', $lead) }}#noter-echange" class="btn btn-sm btn-outline-primary">Noter l’échange</a>
 </li>

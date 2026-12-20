@@ -2,6 +2,9 @@
 // Pages opt in through data attributes, so no Blade is printed inside scripts.
 // data-bs-dismiss="alert" buttons work once the plugin is loaded
 import 'bootstrap/js/dist/alert';
+// data-bs-toggle="modal" buttons open the forms that live in a window (x-admin.modal)
+import Modal from 'bootstrap/js/dist/modal';
+import { charts } from './charts';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -202,8 +205,14 @@ function gallery() {
   });
 }
 
+// A form sent back with errors opens its window again, and so does a link to it (…/leads/3#noter-echange)
+const linked = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+document.querySelectorAll('.modal[data-open]').forEach((m) => Modal.getOrCreateInstance(m).show());
+if (linked?.classList.contains('modal')) Modal.getOrCreateInstance(linked).show();
+
 shell();
 login();
+charts();
 autosubmit();
 copyButtons();
 portfolioForm();

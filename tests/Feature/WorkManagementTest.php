@@ -72,6 +72,33 @@ class WorkManagementTest extends TestCase
         $this->assertTrue(RecurringExpense::first()->next_on->isTomorrow());
     }
 
+    public function test_the_add_expense_window_records_a_one_off_or_a_recurring_cost(): void
+    {
+        $this->post(route('dashboard.expenses.store'), ['kind' => 'une-fois', 'label' => 'Nom de domaine', 'amount' => 8000, 'category' => 'hebergement', 'spent_on' => today()->toDateString(),
+            'frequency' => 'mois', 'starts_on' => today()->toDateString()])->assertRedirect();
+        $this->assertSame([1, 0], [Expense::count(), RecurringExpense::count()]);
+
+        $this->post(route('dashboard.expenses.store'), ['kind' => 'recurrente', 'label' => 'Abonnement Envato', 'amount' => 10500, 'category' => 'logiciels', 'frequency' => 'mois',
+            'starts_on' => today()->startOfMonth()->toDateString(), 'spent_on' => today()->toDateString()])->assertRedirect();
+        $this->assertSame(1, RecurringExpense::count());
+        $this->assertEquals(18500, Expense::sum('amount')); // this month's Envato is counted at once
+
+        // a mistake reopens the window with the kind kept
+        $this->from(route('dashboard.accounting.index'))->post(route('dashboard.expenses.store'), ['kind' => 'recurrente', 'label' => '', 'amount' => 5, 'category' => 'logiciels', 'frequency' => 'mois', 'starts_on' => today()->toDateString()])
+            ->assertSessionHasErrors('label');
+        $this->get(route('dashboard.accounting.index'))->assertSee('data-open', false)->assertSee('id="kind-recurring" value="recurrente" checked', false);
+    }
+
+    public function test_monthly_totals_put_each_row_in_its_month(): void
+    {
+        $project = Project::create(['title' => 'Site', 'amount' => 0]);
+        foreach (['2026-01-31', '2026-02-01', '2026-02-28', '2025-12-31', '2027-01-01'] as $day) {
+            $project->payments()->create(['amount' => 1000, 'paid_on' => $day, 'method' => 'especes']);
+        }
+        $this->assertSame([1000.0, 2000.0, 0.0], array_slice(monthly_totals(\App\Models\Payment::query(), 'paid_on', Carbon::parse('2026-01-15'), 12, 'amount'), 0, 3));
+        $this->assertSame(3.0, array_sum(monthly_totals(\App\Models\Payment::query(), 'paid_on', Carbon::parse('2026-01-01'), 12)));
+    }
+
     public function test_a_recurring_cost_stops_at_its_end_date(): void
     {
         RecurringExpense::create(['label' => 'Hébergement', 'category' => 'hebergement', 'amount' => 5000, 'frequency' => 'mois', 'next_on' => today()->subMonths(3), 'ends_on' => today()->subMonth(), 'active' => true]);
