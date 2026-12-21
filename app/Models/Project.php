@@ -119,10 +119,6 @@ class Project extends Model
             return;
         }
         $this->quote?->update(['status' => $this->status === 'livre' ? 'termine' : 'accepte']);
-        $order = array_keys(Lead::getStatuses());
-        $target = $this->status === 'livre' ? Lead::STATUS_WEBSITE_DELIVERED : Lead::STATUS_CONTRACT_SIGNED;
-        if ($this->lead && array_search($this->lead->status, $order) < array_search($target, $order)) {
-            $this->lead->update(['status' => $target]);
-        }
+        $this->lead?->advanceTo($this->status === 'livre' ? Lead::STATUS_WEBSITE_DELIVERED : Lead::STATUS_CONTRACT_SIGNED);
     }
 }

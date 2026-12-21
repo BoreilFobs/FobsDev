@@ -175,6 +175,16 @@ class McpTools
             'update_lead' => ['Change a lead: its step (status), priority, follow-up date, contact details, notes. To record a call or message, use log_exchange.', $obj(['id' => $int] + $this->leadProps(), ['id']),
                 fn ($a) => $this->saveLead(Lead::findOrFail($this->check($a, ['id' => 'required|integer'])['id']), $a), 'change'],
 
+            'whatsapp_status' => ['The WhatsApp prospection line: whether the owner’s phone is linked, messages waiting to be sent, each sector’s first message, whether AI drafting is on, and the leads still to contact (phone number, step "not_touched" or "analyzed").', $obj([]), fn () => $this->whatsappStatus(), 'read'],
+
+            'send_whatsapp' => ['Send a WhatsApp message to a lead from the owner’s number. It is queued behind any other message, 40 to 90 seconds apart (WhatsApp blocks numbers that write to many strangers at once), then written in the lead’s journal, the lead moves to "Message envoyé" and gets a follow-up 3 days later. Write it in French, short, no emoji, ending with a question; without text the lead’s sector message is used. Replies arrive in the journal by themselves.', $obj([
+                'lead_id' => $int, 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
+            ], ['lead_id']), fn ($a) => $this->sendWhatsapp($a), 'add'],
+
+            'update_whatsapp_template' => ['Change the first WhatsApp message of a sector, used when no text is given. An empty text brings back the default.', $obj([
+                'category' => $enum(array_keys(Prospection::DEFAULTS)), 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
+            ], ['category', 'text']), fn ($a) => $this->updateWhatsappTemplate($a), 'change'],
+
             'update_quote' => ['Change a quote request: its status and your private notes.', $obj([
                 'id' => $int, 'status' => $enum(array_keys(Quote::STATUSES)), 'admin_notes' => $strOrNull,
             ], ['id']), fn ($a) => $this->updateQuote($a), 'change'],
@@ -556,6 +566,44 @@ class McpTools
         $lead->fill($data)->save();
 
         return [$creating ? 'added' : 'updated' => $this->lead($lead->fresh(), true)];
+    }
+
+    private function whatsappStatus(): array
+    {
+        $status = WhatsApp::status(true);
+        $pending = Prospection::pending();
+
+        return [
+            'phone' => $status['state'] === 'open' ? 'linked' : ($status['error'] ?? 'not linked: the owner links it on the Prospection WhatsApp page'),
+            'queued' => $pending['count'], 'last_queued_leaves_at' => $pending['until']?->toIso8601String(),
+            'ai_drafting' => Prospection::aiAvailable(),
+            'sector_messages' => collect(Prospection::DEFAULTS)->keys()->mapWithKeys(fn ($c) => [$c => Prospection::template($c)]),
+            'to_contact' => Lead::whereNotNull('contact_phone')->whereIn('status', [Lead::STATUS_NOT_TOUCHED, Lead::STATUS_ANALYZED])->latest()->take(100)->get()
+                ->filter(fn (Lead $l) => WhatsApp::number($l->contact_phone))->map(fn (Lead $l) => $this->lead($l, true))->values(),
+        ];
+    }
+
+    private function sendWhatsapp(array $a): array
+    {
+        $a = $this->check($a, ['lead_id' => 'required|integer|exists:leads,id', 'text' => 'nullable|string|max:4000']);
+        $lead = Lead::findOrFail($a['lead_id']);
+        if (! WhatsApp::number($lead->contact_phone)) {
+            throw ValidationException::withMessages(['lead_id' => 'This lead has no valid phone number.']);
+        }
+        if (WhatsApp::status(true)['state'] !== 'open') {
+            throw ValidationException::withMessages(['lead_id' => 'The owner’s phone is not linked: ask them to link it on the Prospection WhatsApp page.']);
+        }
+        $at = Prospection::queue([$lead], $a['text'] ?? null);
+
+        return ['queued' => true, 'leaves_at' => $at->toIso8601String(), 'lead' => "lead:{$lead->id}"];
+    }
+
+    private function updateWhatsappTemplate(array $a): array
+    {
+        $a = $this->check($a, ['category' => ['required', Rule::in(array_keys(Prospection::DEFAULTS))], 'text' => 'present|nullable|string|max:2000']);
+        Prospection::saveTemplate($a['category'], $a['text']);
+
+        return ['category' => $a['category'], 'text' => Prospection::template($a['category'])];
     }
 
     private function updateQuote(array $a): array

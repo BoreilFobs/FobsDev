@@ -86,6 +86,15 @@ Route::middleware(['auth'])->prefix('dashboard')->group(function () {
     ]);
     Route::patch('/leads/{lead}/status', [LeadController::class, 'updateStatus'])->name('dashboard.leads.updateStatus');
     Route::post('/leads/bulk-update', [LeadController::class, 'bulkUpdate'])->name('dashboard.leads.bulkUpdate');
+    Route::post('/leads/{lead}/whatsapp', [App\Http\Controllers\WhatsAppController::class, 'send'])->name('dashboard.leads.whatsapp');
+    Route::post('/leads/{lead}/whatsapp/ia', [App\Http\Controllers\WhatsAppController::class, 'draft'])->name('dashboard.leads.whatsappDraft');
+
+    // WhatsApp prospection (merged from the old whatsauto app)
+    Route::get('/whatsapp', [App\Http\Controllers\WhatsAppController::class, 'index'])->name('dashboard.whatsapp');
+    Route::get('/whatsapp/etat', [App\Http\Controllers\WhatsAppController::class, 'state'])->name('dashboard.whatsapp.state');
+    Route::delete('/whatsapp/telephone', [App\Http\Controllers\WhatsAppController::class, 'unlink'])->name('dashboard.whatsapp.unlink');
+    Route::put('/whatsapp/modeles/{category}', [App\Http\Controllers\WhatsAppController::class, 'template'])->name('dashboard.whatsapp.template');
+    Route::post('/whatsapp/envois', [App\Http\Controllers\WhatsAppController::class, 'batch'])->name('dashboard.whatsapp.batch');
     
     // Push Notification Management
     Route::get('/notifications', function() {

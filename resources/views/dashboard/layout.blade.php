@@ -30,6 +30,7 @@
             ]],
             ['group' => 'Clients', 'items' => [
                 ['route' => 'dashboard.leads.index', 'match' => 'dashboard.leads.*', 'icon' => 'crosshair', 'label' => 'Prospects'],
+                ['route' => 'dashboard.whatsapp', 'match' => 'dashboard.whatsapp*', 'icon' => 'whatsapp', 'label' => 'Prospection WhatsApp'],
                 ['route' => 'dashboard.quotes.index', 'match' => 'dashboard.quotes.*', 'icon' => 'file-earmark-text', 'label' => 'Devis', 'count' => $navCounts['quotes'], 'hint' => 'nouveaux'],
                 ['route' => 'dashboard.contacts.index', 'match' => 'dashboard.contacts.*', 'icon' => 'envelope', 'label' => 'Messages', 'count' => $navCounts['contacts'], 'hint' => 'non lus'],
                 ['route' => 'dashboard.projects.index', 'match' => ['dashboard.projects.*', 'dashboard.payments.*'], 'icon' => 'briefcase', 'label' => 'Projets'],

@@ -182,6 +182,15 @@ class Lead extends Model
     /**
      * Get all available statuses
      */
+    /** Moves the lead to $status when that step is further along; never back. */
+    public function advanceTo(string $status): void
+    {
+        $order = array_keys(self::getStatuses());
+        if (array_search($this->status, $order) < array_search($status, $order)) {
+            $this->update(['status' => $status]);
+        }
+    }
+
     public static function getStatuses(): array
     {
         return [
@@ -219,6 +228,8 @@ class Lead extends Model
             'bar' => 'Bar',
             'spa' => 'Spa',
             'retail' => 'Commerce',
+            'salon' => 'Salon de beauté',
+            'photo' => 'Photographe',
             'service' => 'Service',
             'other' => 'Autre',
         ];

@@ -90,6 +90,39 @@ function autosubmit() {
   });
 }
 
+/* ---------- Lists with checkboxes: "Tout cocher" and the count under the list ---------- */
+function checkLists() {
+  $$('[data-check-all]').forEach((all) => {
+    const boxes = $$(`input[type=checkbox][name="${all.dataset.checkAll}"]`);
+    const counts = $$(`[data-check-count="${all.dataset.checkAll}"]`);
+    const sync = () => {
+      const n = boxes.filter((b) => b.checked).length;
+      all.checked = n > 0 && n === boxes.length;
+      all.indeterminate = n > 0 && n < boxes.length;
+      counts.forEach((c) => { c.textContent = n === 0 ? c.dataset.none : (n === 1 ? c.dataset.one : c.dataset.many.replace('{n}', n)); });
+    };
+    all.addEventListener('change', () => { boxes.forEach((b) => { b.checked = all.checked; }); sync(); });
+    boxes.forEach((b) => b.addEventListener('change', sync));
+    sync();
+  });
+}
+
+/* ---------- Linking WhatsApp: reload once the phone is linked; a QR code is renewed every 30 s ---------- */
+function whatsappWait() {
+  const el = $('[data-wa-wait]');
+  if (!el) return;
+  const started = Date.now();
+  const tick = async () => {
+    try {
+      const { state } = await (await fetch(el.dataset.waWait, { headers: { Accept: 'application/json' } })).json();
+      if (state === 'open') { window.location.href = window.location.pathname; return; }
+    } catch { /* try again on the next tick */ }
+    if (el.dataset.refresh && Date.now() - started > el.dataset.refresh * 1000) { window.location.reload(); return; }
+    setTimeout(tick, 4000);
+  };
+  setTimeout(tick, 4000);
+}
+
 /* ---------- Portfolio form: features, technologies, slug ---------- */
 function portfolioForm() {
   const form = $('[data-portfolio-form]');
@@ -206,13 +239,15 @@ function gallery() {
 }
 
 // A form sent back with errors opens its window again, and so does a link to it (…/leads/3#noter-echange)
-const linked = location.hash.length > 1 && document.getElementById(decodeURIComponent(location.hash.slice(1)));
+const linked = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
 document.querySelectorAll('.modal[data-open]').forEach((m) => Modal.getOrCreateInstance(m).show());
 if (linked?.classList.contains('modal')) Modal.getOrCreateInstance(linked).show();
 
 shell();
 login();
 charts();
+checkLists();
+whatsappWait();
 autosubmit();
 copyButtons();
 portfolioForm();

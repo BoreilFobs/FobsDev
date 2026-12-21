@@ -26,7 +26,11 @@
         </x-slot:meta>
         <x-slot:actions>
             @if($lead->contact_phone)<a href="tel:{{ preg_replace('/[^\d+]/', '', $lead->contact_phone) }}" class="btn btn-outline-secondary"><i class="bi bi-telephone" aria-hidden="true"></i>Appeler</a>@endif
-            @if($wa)<a href="{{ $wa }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp" aria-hidden="true"></i>WhatsApp</a>@endif
+            @if($wa && App\Services\WhatsApp::configured())
+                <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#message-whatsapp"><i class="bi bi-whatsapp" aria-hidden="true"></i>Écrire sur WhatsApp</button>
+            @elseif($wa)
+                <a href="{{ $wa }}" target="_blank" rel="noopener" class="btn btn-outline-success"><i class="bi bi-whatsapp" aria-hidden="true"></i>WhatsApp</a>
+            @endif
             @if($lead->contact_email)<a href="mailto:{{ $lead->contact_email }}" class="btn btn-outline-secondary"><i class="bi bi-envelope" aria-hidden="true"></i>E-mail</a>@endif
             @if($lead->maps_link)<a href="{{ $lead->maps_link }}" target="_blank" rel="noopener" class="btn btn-outline-secondary"><i class="bi bi-geo-alt" aria-hidden="true"></i>{{ $mapLabel }}</a>@endif
             <a href="{{ route('dashboard.leads.edit', $lead) }}" class="btn btn-outline-secondary"><i class="bi bi-pencil" aria-hidden="true"></i>Modifier</a>
@@ -137,4 +141,7 @@
             </form>
         </div>
     </div>
+    @if($wa && App\Services\WhatsApp::configured())
+        @include('dashboard.leads.partials.whatsapp', ['wa' => $wa])
+    @endif
 @endsection

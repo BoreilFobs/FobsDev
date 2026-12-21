@@ -57,13 +57,33 @@ class AiAccessTest extends TestCase
             'today', 'tasks_by_project', 'list_tasks', 'list_sprints', 'add_sprint', 'update_sprint', 'list_projects', 'list_leads', 'list_quotes', 'list_messages', 'money_summary', 'list_portfolio', 'get',
             'add_task', 'update_task', 'add_project', 'update_project', 'add_payment', 'log_exchange', 'add_lead', 'update_lead', 'update_quote', 'update_message',
             'add_expense', 'update_expense', 'add_recurring_expense', 'update_recurring_expense', 'set_currency', 'add_portfolio_item', 'update_portfolio_item',
-            'send_test_notification', 'delete',
+            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template',
         ], $names->all());
         $tools = collect($this->rpc('tools/list')->json('result.tools'))->keyBy('name');
         $this->assertTrue($tools['today']['annotations']['readOnlyHint']);
         $this->assertTrue($tools['delete']['annotations']['destructiveHint']);
         $this->assertFalse($tools['add_task']['annotations']['destructiveHint']);
         $this->rpc('nope')->assertJsonPath('error.code', -32601);
+    }
+
+    public function test_the_assistant_writes_to_a_lead_on_whatsapp_through_the_queue(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        config(['services.evolution' => ['url' => 'https://evo.test', 'key' => 'k', 'instance' => 'FobsDev']]);
+        \Illuminate\Support\Facades\Http::fake(['evo.test/instance/fetchInstances*' => \Illuminate\Support\Facades\Http::response([['connectionStatus' => 'open']])]);
+        $lead = \App\Models\Lead::create(['company_name' => 'Studio Lumière', 'category' => 'photo', 'description' => 'Photographe', 'status' => 'not_touched', 'contact_phone' => '677000005']);
+
+        [, $status] = $this->tool('whatsapp_status');
+        $this->assertSame('linked', $status['phone']);
+        $this->assertSame('Studio Lumière', $status['to_contact'][0]['company']);
+
+        [$err, $sent] = $this->tool('send_whatsapp', ['lead_id' => $lead->id, 'text' => 'Bonjour {entreprise}, un site pour vos galeries ?']);
+        $this->assertFalse($err);
+        $this->assertTrue($sent['queued']);
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendProspectionMessage::class, fn ($job) => $job->leadId === $lead->id && $job->text === 'Bonjour {entreprise}, un site pour vos galeries ?');
+
+        [, $template] = $this->tool('update_whatsapp_template', ['category' => 'photo', 'text' => 'Salut {entreprise}']);
+        $this->assertSame('Salut {entreprise}', $template['text']);
     }
 
     public function test_the_assistant_adds_and_completes_work(): void
