@@ -500,6 +500,7 @@ a.task-title:hover { color: var(--accent-text); }
 .toast-stack { position: fixed; right: 1rem; bottom: 1rem; z-index: 2000; display: grid; gap: 0.5rem; }
 .toast-msg { min-width: 240px; max-width: 360px; padding: 0.75rem 1rem; border-radius: var(--radius); border: 1px solid var(--line); border-left: 3px solid var(--success); background: var(--surface); color: var(--text); box-shadow: 0 12px 32px var(--shadow); animation: toast-in 0.25s ease-out; }
 .toast-msg.is-error { border-left-color: var(--danger); }
+.toast-msg { cursor: pointer; } /* a click dismisses it */
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- Login ---------- */

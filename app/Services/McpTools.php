@@ -593,6 +593,9 @@ class McpTools
         if (WhatsApp::status(true)['state'] !== 'open') {
             throw ValidationException::withMessages(['lead_id' => 'The owner’s phone is not linked: ask them to link it on the Prospection WhatsApp page.']);
         }
+        if (WhatsApp::withoutAccount([WhatsApp::number($lead->contact_phone)])) {
+            throw ValidationException::withMessages(['lead_id' => 'This lead’s number has no WhatsApp account: check it on the lead before writing.']);
+        }
         $at = Prospection::queue([$lead], $a['text'] ?? null);
 
         return ['queued' => true, 'leaves_at' => $at->toIso8601String(), 'lead' => "lead:{$lead->id}"];

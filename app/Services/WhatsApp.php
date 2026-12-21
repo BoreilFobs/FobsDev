@@ -44,7 +44,7 @@ class WhatsApp
             try {
                 $res = self::api(5)->get('/instance/fetchInstances', ['instanceName' => self::instance()]);
             } catch (ConnectionException) {
-                return ['state' => 'error', 'error' => 'L’API WhatsApp ne répond pas.'];
+                return ['state' => 'error', 'error' => 'Le serveur WhatsApp (Evolution API) ne répond pas : rien ne peut partir pour l’instant. Réessayez dans quelques minutes.'];
             }
             if ($res->status() === 404) {
                 return ['state' => 'missing'];
@@ -90,35 +90,106 @@ class WhatsApp
     }
 
     /** Sends a text from the linked phone; shows "typing…" for a second first. Throws with a reason in French. */
+    /** Words every "no account" error contains, so the pages can pick those out. */
+    public const NO_ACCOUNT = 'n’a pas de compte WhatsApp';
+
+    /**
+     * Digits WhatsApp understands, with the country code, however the number was written: spaces, dots, dashes, +237,
+     * 00237, 9 digits without 237, an old 8-digit Cameroon number, or two numbers in one field (the first valid one).
+     * Null when nothing in it can be a phone number.
+     */
+    public static function number(?string $phone): ?string
+    {
+        foreach (preg_split('~\s*(?:/|,|;|\||\sou\s|\sor\s)\s*~iu', (string) $phone) as $part) {
+            $d = preg_replace('/^00/', '', preg_replace('/\D/', '', $part));
+            if (strlen($d) === 9 && in_array($d[0], ['6', '2'], true)) {
+                $d = '237'.$d;
+            } elseif (strlen($d) === 8) {
+                $d = '237'.$d; // written before 2014; candidates() also tries it with the 6
+            }
+            if (strlen($d) >= 10 && strlen($d) <= 15) {
+                return $d;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The forms of a number to try, best first. Cameroon went from 8 to 9 digits (a leading 6) in 2014 and
+     * some accounts still answer on the old form, so a Cameroon mobile is tried with and without that 6.
+     */
+    public static function candidates(string $number): array
+    {
+        return match (true) {
+            (bool) preg_match('/^2376(\d{8})$/', $number, $m) => [$number, '237'.$m[1]],
+            (bool) preg_match('/^237(\d{8})$/', $number, $m) => ['2376'.$m[1], $number],
+            default => [$number],
+        };
+    }
+
+    /** +237 672 09 70 25, for messages. */
+    public static function pretty(string $digits): string
+    {
+        return match (true) {
+            (bool) preg_match('/^237(\d{3})(\d{2})(\d{2})(\d{2})$/', $digits, $m) => "+237 $m[1] $m[2] $m[3] $m[4]",
+            (bool) preg_match('/^237(\d{2})(\d{2})(\d{2})(\d{2})$/', $digits, $m) => "+237 $m[1] $m[2] $m[3] $m[4]",
+            default => '+'.$digits,
+        };
+    }
+
+    /** "Le numéro … n’a pas de compte WhatsApp (essayé aussi …)", naming every form tried. */
+    public static function noAccountMessage(string $number): string
+    {
+        $tried = array_map(self::pretty(...), self::candidates($number));
+
+        return 'Le numéro '.$tried[0].' '.self::NO_ACCOUNT.(isset($tried[1]) ? ' (essayé aussi à l’ancien format, sans le 6 : '.$tried[1].')' : '').'. Vérifiez-le sur la fiche du prospect.';
+    }
+
+    /** Those of these numbers (digits) with no WhatsApp account in any form; empty when the check itself fails, the send will tell. */
+    public static function withoutAccount(array $numbers): array
+    {
+        try {
+            $res = self::api(30)->post('/chat/whatsappNumbers/'.self::instance(), ['numbers' => array_values(array_unique(array_merge(...array_map(self::candidates(...), $numbers))))]);
+        } catch (ConnectionException) {
+            return [];
+        }
+        if (! $res->successful() || ! is_array($res->json())) {
+            return [];
+        }
+        $on = collect($res->json())->where('exists', true)->flatMap(fn ($r) => [(string) ($r['number'] ?? ''), strtok((string) ($r['jid'] ?? ''), '@')])->all();
+
+        return array_values(array_filter($numbers, fn ($n) => ! array_intersect(self::candidates($n), $on)));
+    }
+
+    /** Sends now. Every failure is a RuntimeException whose message says what happened and what to do. */
     public static function send(?string $phone, string $text): void
     {
-        $number = self::number($phone) ?? throw new RuntimeException('Ce numéro de téléphone n’est pas valide.');
-        if (($state = self::status()['state']) !== 'open') {
-            throw new RuntimeException($state === 'error' ? self::status()['error'] : 'WhatsApp n’est pas relié : reliez le téléphone sur la page Prospection WhatsApp.');
+        if (blank($phone)) {
+            throw new RuntimeException('Ce prospect n’a pas de numéro de téléphone : ajoutez-le sur sa fiche.');
         }
-        // Cameroon went from 8 to 9 digits (a leading 6) in 2014: some old accounts still answer on the 8-digit number
-        $tries = array_unique([$number, preg_replace('/^2376(\d{8})$/', '237$1', $number)]);
-        foreach ($tries as $try) {
-            $res = self::api(40)->post('/message/sendText/'.self::instance(), ['number' => $try, 'text' => $text, 'delay' => 1200]);
+        $number = self::number($phone) ?? throw new RuntimeException("« {$phone} » n’est pas un numéro de téléphone : corrigez-le sur la fiche du prospect.");
+        $status = self::status();
+        if ($status['state'] === 'error') {
+            throw new RuntimeException($status['error']);
+        }
+        if ($status['state'] !== 'open') {
+            throw new RuntimeException('Le téléphone n’est pas relié à fobs.dev : reliez-le sur la page Prospection WhatsApp, puis renvoyez.');
+        }
+        foreach (self::candidates($number) as $try) {
+            try {
+                $res = self::api(40)->post('/message/sendText/'.self::instance(), ['number' => $try, 'text' => $text, 'delay' => 1200]);
+            } catch (ConnectionException) {
+                throw new RuntimeException('L’API WhatsApp n’a pas répondu en 40 secondes. Le message est peut-être parti : regardez dans WhatsApp avant de le renvoyer.');
+            }
             if ($res->successful()) {
                 return;
             }
             if (! str_contains($res->body(), '"exists":false')) {
-                break;
+                throw new RuntimeException(self::reason($res));
             }
         }
-        throw new RuntimeException(str_contains($res->body(), '"exists":false') ? 'Ce numéro n’a pas de compte WhatsApp.' : self::reason($res));
-    }
-
-    /** Digits WhatsApp understands, with the country code; a 9-digit Cameroon number gets 237. Null when it cannot be a phone. */
-    public static function number(?string $phone): ?string
-    {
-        $digits = preg_replace('/^00/', '', preg_replace('/\D/', '', (string) $phone));
-        if (strlen($digits) === 9 && in_array($digits[0], ['6', '2'], true)) {
-            $digits = '237'.$digits;
-        }
-
-        return strlen($digits) >= 10 && strlen($digits) <= 15 ? $digits : null;
+        throw new RuntimeException(self::noAccountMessage($number));
     }
 
     /** The same person whatever the format: the last nine digits. */
@@ -145,9 +216,9 @@ class WhatsApp
         $message = collect((array) ($res->json('response.message') ?? $res->json('message') ?? []))->flatten()->filter(fn ($m) => is_string($m))->implode(' ');
 
         return match (true) {
-            in_array($res->status(), [401, 403]) => 'L’API WhatsApp refuse la clé (EVOLUTION_API_KEY).',
-            str_contains($message, 'Connection Closed') => 'WhatsApp n’est pas relié : reliez le téléphone sur la page Prospection WhatsApp.',
-            default => 'L’API WhatsApp a répondu '.$res->status().($message ? ' : '.$message : '.'),
+            in_array($res->status(), [401, 403]) => 'Le serveur WhatsApp refuse la clé de fobs.dev (EVOLUTION_API_KEY dans le .env).',
+            str_contains($message, 'Connection Closed') => 'Le téléphone s’est déconnecté de fobs.dev : reliez-le à nouveau sur la page Prospection WhatsApp, puis renvoyez.',
+            default => 'WhatsApp a refusé le message (erreur '.$res->status().' de l’API'.($message ? ' : '.$message : '').').',
         };
     }
 }

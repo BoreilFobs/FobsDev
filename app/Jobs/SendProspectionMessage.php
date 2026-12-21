@@ -20,13 +20,13 @@ class SendProspectionMessage implements ShouldQueue
     public function handle(): void
     {
         $lead = Lead::find($this->leadId);
-        if (! $lead?->contact_phone) {
-            return;
+        if (! $lead) {
+            return; // deleted while waiting
         }
         try {
             Prospection::send($lead, Prospection::compose($lead, $this->text, $this->ai));
         } catch (Throwable $e) {
-            $lead->activities()->create(['type' => 'note', 'body' => 'Message WhatsApp non envoyé : '.$e->getMessage(), 'happened_at' => now()]);
+            $lead->activities()->create(['type' => 'note', 'body' => \App\Http\Controllers\WhatsAppController::FAILED.$e->getMessage(), 'happened_at' => now()]);
         }
     }
 }

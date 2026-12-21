@@ -92,6 +92,7 @@ Route::middleware(['auth'])->prefix('dashboard')->group(function () {
     // WhatsApp prospection (merged from the old whatsauto app)
     Route::get('/whatsapp', [App\Http\Controllers\WhatsAppController::class, 'index'])->name('dashboard.whatsapp');
     Route::get('/whatsapp/etat', [App\Http\Controllers\WhatsAppController::class, 'state'])->name('dashboard.whatsapp.state');
+    Route::get('/whatsapp/suivi', [App\Http\Controllers\WhatsAppController::class, 'live'])->name('dashboard.whatsapp.live');
     Route::delete('/whatsapp/telephone', [App\Http\Controllers\WhatsAppController::class, 'unlink'])->name('dashboard.whatsapp.unlink');
     Route::put('/whatsapp/modeles/{category}', [App\Http\Controllers\WhatsAppController::class, 'template'])->name('dashboard.whatsapp.template');
     Route::post('/whatsapp/envois', [App\Http\Controllers\WhatsAppController::class, 'batch'])->name('dashboard.whatsapp.batch');

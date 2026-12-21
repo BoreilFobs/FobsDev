@@ -118,6 +118,12 @@
         </main>
     </div>
 
+    {{-- Live WhatsApp sends: on the WhatsApp page, and anywhere else while messages are queued --}}
+    @php($waPage = request()->routeIs('dashboard.whatsapp'))
+    @if(App\Services\WhatsApp::configured() && ($waPage || App\Services\Prospection::pending()['count']))
+        <div hidden data-wa-live="{{ route('dashboard.whatsapp.live') }}" data-last="{{ session('wa_since') ?? App\Http\Controllers\WhatsAppController::exchanges()->max('id') ?? 0 }}" data-state="{{ App\Services\WhatsApp::status()['state'] }}" @if($waPage) data-always @endif></div>
+    @endif
+
     <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js"></script>
     <script src="{{ asset('assets/js/firebase-messaging.js') }}"></script>

@@ -16,7 +16,7 @@
         <div class="col-12 col-xl-8 d-grid gap-3 align-content-start">
             <section class="card">
                 <div class="card-header">
-                    <h5><i class="bi bi-send" aria-hidden="true"></i>À contacter <span class="text-muted fw-normal">({{ $toContact->count() }})</span></h5>
+                    <h5><i class="bi bi-send" aria-hidden="true"></i>À contacter <span class="text-muted fw-normal">(<span data-to-contact-count>{{ $toContact->count() }}</span>)</span></h5>
                     <form action="{{ route('dashboard.whatsapp') }}" method="GET" data-autosubmit class="d-flex align-items-center gap-2">
                         <label for="f-cat" class="visually-hidden">Secteur</label>
                         <select id="f-cat" name="categorie" class="form-select form-select-sm">
@@ -50,7 +50,7 @@
                                             <a href="{{ route('dashboard.leads.show', $lead) }}" class="row-link">{{ $lead->company_name }}</a>
                                             <span class="cell-sub">{{ $categories[$lead->category] ?? $lead->category }}@if($lead->priority === 'high'), priorité haute @endif</span>
                                         </td>
-                                        <td data-label="Téléphone" class="text-nowrap">{{ $lead->contact_phone }}</td>
+                                        <td data-label="Téléphone" class="text-nowrap">{{ $lead->contact_phone }}@if(in_array($lead->id, $noAccount))<span class="cell-sub text-danger">Pas de WhatsApp à ce numéro</span>@endif</td>
                                         <td data-label="Étape"><span class="badge bg-{{ $lead->status_color }}">{{ $lead->status_label }}</span></td>
                                     </tr>
                                 @endforeach
@@ -67,19 +67,19 @@
                 @endif
             </section>
 
-            <section class="card">
+            <section class="card" id="echanges">
                 <div class="card-header"><h5><i class="bi bi-chat-left-text" aria-hidden="true"></i>Derniers échanges</h5></div>
                 @if($recent->isEmpty())
                     <p class="card-body text-muted mb-0">Les messages envoyés et les réponses des prospects s’afficheront ici, et dans le journal de chaque prospect.</p>
                 @else
                     <ul class="ledger">
                         @foreach($recent as $a)
-                            @php $in = str_starts_with((string) $a->body, 'Reçu : '); @endphp
+                            @php $in = str_starts_with((string) $a->body, 'Reçu : '); $failed = $a->type === 'note'; @endphp
                             <li>
                                 <span class="ledger-date">{{ $a->happened_at->isToday() ? $a->happened_at->format('H:i') : $a->happened_at->format('d/m') }}</span>
                                 <span class="ledger-main">
                                     <span class="ledger-head"><b>@if($a->subject)<a href="{{ route('dashboard.leads.show', $a->subject) }}">{{ $a->subject->company_name }}</a>@else Prospect supprimé @endif</b>
-                                        <span @class(['badge ms-1', 'bg-primary' => $in, 'bg-secondary' => ! $in])>{{ $in ? 'Réponse' : 'Envoyé' }}</span></span>
+                                        <span @class(['badge ms-1', 'bg-primary' => $in, 'bg-danger' => $failed, 'bg-secondary' => ! $in && ! $failed])>{{ $in ? 'Réponse' : ($failed ? 'Non envoyé' : 'Envoyé') }}</span></span>
                                     <span class="cell-sub">{{ Str::limit(Str::after((string) $a->body, ' : '), 160) }}</span>
                                 </span>
                             </li>
@@ -129,11 +129,13 @@
             <section class="card">
                 <div class="card-header"><h5><i class="bi bi-hourglass-split" aria-hidden="true"></i>Envois programmés</h5></div>
                 <div class="card-body">
-                    @if($pending['count'])
-                        <p class="mb-1"><b>{{ $pending['count'] }}</b> {{ $pending['count'] > 1 ? 'messages attendent' : 'message attend' }} leur tour ; le dernier part vers {{ $pending['until']->format('H:i') }}.</p>
-                    @else
-                        <p class="mb-1">Aucun envoi en attente.</p>
-                    @endif
+                    <p class="mb-1" data-wa-pending>
+                        @if($pending['count'])
+                            <b>{{ $pending['count'] }}</b> {{ $pending['count'] > 1 ? 'messages attendent leur tour ; le dernier part vers' : 'message attend son tour ; il part vers' }} {{ $pending['until']->format('H:i') }}.
+                        @else
+                            Aucun envoi en attente.
+                        @endif
+                    </p>
                     <p class="form-text mb-0">Un message part toutes les 40 à 90 secondes, {{ App\Services\Prospection::BATCH }} au plus par envoi : WhatsApp bloque les numéros qui écrivent à beaucoup d’inconnus d’un coup.</p>
                 </div>
             </section>

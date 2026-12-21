@@ -16,7 +16,7 @@ const send = (url, method, body) => fetch(url, {
   body: body ? JSON.stringify(body) : undefined,
 }).then((r) => r.json());
 
-export function toast(message, type = 'success') {
+export function toast(message, type = 'success', ms = 3500) {
   let stack = $('.toast-stack');
   if (!stack) {
     stack = Object.assign(document.createElement('div'), { className: 'toast-stack' });
@@ -24,8 +24,9 @@ export function toast(message, type = 'success') {
     document.body.append(stack);
   }
   const el = Object.assign(document.createElement('div'), { className: `toast-msg${type === 'error' ? ' is-error' : ''}`, textContent: message });
+  el.addEventListener('click', () => el.remove());
   stack.append(el);
-  setTimeout(() => el.remove(), 3500);
+  setTimeout(() => el.remove(), ms);
 }
 window.adminToast = toast;
 
@@ -93,16 +94,16 @@ function autosubmit() {
 /* ---------- Lists with checkboxes: "Tout cocher" and the count under the list ---------- */
 function checkLists() {
   $$('[data-check-all]').forEach((all) => {
-    const boxes = $$(`input[type=checkbox][name="${all.dataset.checkAll}"]`);
+    const boxes = () => $$(`input[type=checkbox][name="${all.dataset.checkAll}"]`); // rows can leave the list (whatsappLive)
     const counts = $$(`[data-check-count="${all.dataset.checkAll}"]`);
     const sync = () => {
-      const n = boxes.filter((b) => b.checked).length;
-      all.checked = n > 0 && n === boxes.length;
-      all.indeterminate = n > 0 && n < boxes.length;
+      const n = boxes().filter((b) => b.checked).length;
+      all.checked = n > 0 && n === boxes().length;
+      all.indeterminate = n > 0 && n < boxes().length;
       counts.forEach((c) => { c.textContent = n === 0 ? c.dataset.none : (n === 1 ? c.dataset.one : c.dataset.many.replace('{n}', n)); });
     };
-    all.addEventListener('change', () => { boxes.forEach((b) => { b.checked = all.checked; }); sync(); });
-    boxes.forEach((b) => b.addEventListener('change', sync));
+    all.addEventListener('change', () => { boxes().forEach((b) => { b.checked = all.checked; }); sync(); });
+    document.addEventListener('change', (e) => { if (e.target.name === all.dataset.checkAll) sync(); });
     sync();
   });
 }
@@ -121,6 +122,59 @@ function whatsappWait() {
     setTimeout(tick, 4000);
   };
   setTimeout(tick, 4000);
+}
+
+/*
+ * WhatsApp sends as they happen: each message that leaves, fails or gets a reply shows as a notice
+ * (failures stay until clicked), the queue count follows, and on the WhatsApp page the lists update.
+ */
+function whatsappLive() {
+  const el = $('[data-wa-live]');
+  if (!el) return;
+  let last = Number(el.dataset.last) || 0;
+  const always = 'always' in el.dataset;
+  const say = {
+    sent: (e) => [`Envoyé à ${e.lead}.`, 'success', 5000],
+    failed: (e) => [`Non envoyé à ${e.lead} : ${e.text}`, 'error', 30000],
+    received: (e) => [`Réponse de ${e.lead} : ${e.text.length > 140 ? `${e.text.slice(0, 140)}…` : e.text}`, 'success', 10000],
+  };
+  const refresh = async (ids) => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('lier'); url.searchParams.delete('numero'); // never start linking again from here
+    const doc = new DOMParser().parseFromString(await (await fetch(url)).text(), 'text/html');
+    ids.forEach((id) => { const fresh = doc.getElementById(id); if (fresh) document.getElementById(id)?.replaceWith(fresh); });
+  };
+  const tick = async () => {
+    if (document.hidden) { setTimeout(tick, 5000); return; }
+    let data;
+    try {
+      data = await (await fetch(`${el.dataset.waLive}?apres=${last}`, { headers: { Accept: 'application/json' } })).json();
+    } catch { setTimeout(tick, 10000); return; }
+    data.events.forEach((e) => toast(...say[e.kind](e)));
+    last = data.last;
+    $$('[data-wa-pending]').forEach((p) => {
+      if (!data.pending.count) { p.textContent = 'Aucun envoi en attente.'; return; }
+      const n = Object.assign(document.createElement('b'), { textContent: data.pending.count });
+      p.replaceChildren(n, data.pending.count > 1 ? ` messages attendent leur tour ; le dernier part vers ${data.pending.until}.` : ` message attend son tour ; il part vers ${data.pending.until}.`);
+    });
+    if (always) {
+      data.events.filter((e) => e.kind === 'sent').forEach((e) => {
+        const box = $(`input[name="lead_ids[]"][value="${e.lead_id}"]`);
+        if (!box) return;
+        box.checked = false;
+        box.closest('tr').remove();
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+        const count = $('[data-to-contact-count]');
+        if (count) count.textContent = $$('input[name="lead_ids[]"]').length;
+      });
+      if (data.state !== el.dataset.state && !$('[data-wa-wait]')) { window.location.reload(); return; }
+      if (data.events.length) refresh(['echanges']).catch(() => {});
+    } else if (!data.pending.count && !data.events.length) {
+      return; // elsewhere, stop once everything has left
+    }
+    setTimeout(tick, 5000);
+  };
+  setTimeout(tick, 5000);
 }
 
 /* ---------- Portfolio form: features, technologies, slug ---------- */
@@ -248,6 +302,7 @@ login();
 charts();
 checkLists();
 whatsappWait();
+whatsappLive();
 autosubmit();
 copyButtons();
 portfolioForm();

@@ -70,7 +70,10 @@ class AiAccessTest extends TestCase
     {
         \Illuminate\Support\Facades\Queue::fake();
         config(['services.evolution' => ['url' => 'https://evo.test', 'key' => 'k', 'instance' => 'FobsDev']]);
-        \Illuminate\Support\Facades\Http::fake(['evo.test/instance/fetchInstances*' => \Illuminate\Support\Facades\Http::response([['connectionStatus' => 'open']])]);
+        \Illuminate\Support\Facades\Http::fake([
+            'evo.test/instance/fetchInstances*' => \Illuminate\Support\Facades\Http::response([['connectionStatus' => 'open']]),
+            'evo.test/chat/whatsappNumbers/*' => fn ($r) => \Illuminate\Support\Facades\Http::response(collect($r['numbers'])->map(fn ($n) => ['exists' => ! str_ends_with($n, '000009'), 'number' => $n])->all()),
+        ]);
         $lead = \App\Models\Lead::create(['company_name' => 'Studio Lumière', 'category' => 'photo', 'description' => 'Photographe', 'status' => 'not_touched', 'contact_phone' => '677000005']);
 
         [, $status] = $this->tool('whatsapp_status');
@@ -81,6 +84,12 @@ class AiAccessTest extends TestCase
         $this->assertFalse($err);
         $this->assertTrue($sent['queued']);
         \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendProspectionMessage::class, fn ($job) => $job->leadId === $lead->id && $job->text === 'Bonjour {entreprise}, un site pour vos galeries ?');
+
+        $ghost = \App\Models\Lead::create(['company_name' => 'Studio Fantôme', 'category' => 'photo', 'description' => 'Photographe', 'status' => 'not_touched', 'contact_phone' => '699000009']);
+        [$err, $refused] = $this->tool('send_whatsapp', ['lead_id' => $ghost->id]);
+        $this->assertTrue($err);
+        $this->assertStringContainsString('no WhatsApp account', json_encode($refused));
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\SendProspectionMessage::class, 1);
 
         [, $template] = $this->tool('update_whatsapp_template', ['category' => 'photo', 'text' => 'Salut {entreprise}']);
         $this->assertSame('Salut {entreprise}', $template['text']);
