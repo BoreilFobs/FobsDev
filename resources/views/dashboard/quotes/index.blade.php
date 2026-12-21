@@ -41,7 +41,7 @@
                                         <span class="cell-sub">{{ $quote->company ?: 'Particulier' }}, {{ $quote->email }}</span>
                                     </td>
                                     <td data-label="Projet">{{ $quote->project_type_label }}</td>
-                                    <td data-label="Budget" class="text-nowrap">{{ number_format($quote->budget_range, 0, ',', ' ') }} €</td>
+                                    <td data-label="Budget">{{ $quote->budget_label }}</td>
                                     <td data-label="Délai" class="text-nowrap">{{ $quote->deadline_label }}</td>
                                     <td data-label="Statut"><span class="badge bg-{{ $quote->status_color }}">{{ $quote->status_label }}</span></td>
                                     <td data-label="Reçu" class="text-nowrap">

@@ -117,7 +117,7 @@ class FirebaseService
     public function notifyNewQuote($quote)
     {
         $title = '📋 Nouvelle Demande de Devis';
-        $body = "De: {$quote->name} - {$quote->company}";
+        $body = "{$quote->full_name}: {$quote->project_type_label}, {$quote->budget_label}";
         $data = [
             'type' => 'new_quote',
             'quote_id' => (string)$quote->id,

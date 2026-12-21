@@ -895,7 +895,7 @@ class McpTools
     {
         return [
             'id' => $q->id, 'about' => "quote:{$q->id}", 'name' => $q->full_name, 'company' => $q->company, 'email' => $q->email, 'phone' => $q->phone,
-            'project' => $q->project_type_label, 'budget' => (float) $q->budget_range, 'deadline' => $q->deadline, 'status' => $q->status, 'received' => $q->created_at->toDateString(),
+            'project' => $q->project_type_label, 'budget' => $q->budget_label, 'deadline' => $q->deadline, 'status' => $q->status, 'received' => $q->created_at->toDateString(),
         ];
     }
 

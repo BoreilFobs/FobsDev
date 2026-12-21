@@ -276,6 +276,27 @@ select.cf-field { color-scheme: dark; }
 .q-check { display: flex; gap: 0.6rem; align-items: flex-start; font-size: 1rem; line-height: 1.45; cursor: pointer; }
 .q-check input { flex: none; width: 18px; height: 18px; margin-top: 0.15rem; accent-color: var(--amber); }
 .q-check small { display: block; font-size: 0.9rem; color: var(--text-muted); }
+.q-note { font-size: 0.9rem; color: var(--text-muted); }
+.q-form textarea.cf-field { height: auto; } /* the rows attribute sets each box's height */
+.q-row { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; }
+.q-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+.q-card { padding: 0.85rem 1rem; border: 1px solid var(--line-strong); border-radius: 4px; transition: border-color 0.2s; }
+.q-card:hover { border-color: var(--text-faint); }
+.q-card:has(input:checked) { border-color: var(--amber); background: var(--surface-2); }
+.q-pair { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr); gap: 0.4rem 1.2rem; align-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
+.q-pair .q-error { grid-column: 2; }
+/* questions that only apply to some project types appear once the type is chosen; without :has() they all stay visible */
+@supports selector(:has(*)) {
+  .q-form [data-for] { display: none; }
+  .q-form:has(#t-site_web:checked) [data-for~="site_web"],
+  .q-form:has(#t-e_commerce:checked) [data-for~="e_commerce"],
+  .q-form:has(#t-application_web:checked) [data-for~="application_web"],
+  .q-form:has(#t-application_mobile:checked) [data-for~="application_mobile"],
+  .q-form:has(#t-refonte:checked) [data-for~="refonte"],
+  .q-form:has(#t-autre:checked) [data-for~="autre"],
+  .q-form:has(#q-has-site:checked) [data-for~="has_site"] { display: grid; }
+  .q-form:not(:has(#t-refonte:checked)) .q-req--refonte { display: none; }
+}
 .q-more summary { display: flex; align-items: center; gap: 0.6rem; font-size: 1.15rem; font-weight: 650; cursor: pointer; list-style: none; }
 .q-more summary::-webkit-details-marker { display: none; }
 .q-more summary span { font-size: 0.92rem; font-weight: 450; color: var(--text-faint); }
@@ -313,7 +334,9 @@ select.cf-field { color-scheme: dark; }
 }
 @media (max-width: 640px) {
   .top-btn span { display: none; }
-  .roles, .services, .degrees, .cf-row, .about-facts, .q-grid, .q-checks { grid-template-columns: minmax(0, 1fr); }
+  .roles, .services, .degrees, .cf-row, .about-facts, .q-grid, .q-checks, .q-pair { grid-template-columns: minmax(0, 1fr); }
+  .q-cards { grid-template-columns: minmax(0, 1fr); }
+  .q-pair .q-error { grid-column: auto; }
   .q-checks--3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page { padding-top: 6.5rem; }
   .q-set { padding: 1.2rem; }

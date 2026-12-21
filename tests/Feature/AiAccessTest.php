@@ -145,7 +145,7 @@ class AiAccessTest extends TestCase
         $this->tool('update_project', ['id' => $pid, 'status' => 'livre']);
         $this->assertSame('website_delivered', $lead->fresh()->status);
 
-        $quote = \App\Models\Quote::create(['full_name' => 'Paul Mbida', 'email' => 'paul@exemple.cm', 'phone' => '690000001', 'city' => 'Douala', 'country' => 'Cameroun', 'project_type' => 'site_web', 'project_description' => 'Site vitrine', 'budget_range' => 250000, 'deadline' => '1_mois', 'status' => 'nouveau']);
+        $quote = \App\Models\Quote::create(['full_name' => 'Paul Mbida', 'email' => 'paul@exemple.cm', 'phone' => '690000001', 'city' => 'Douala', 'country' => 'Cameroun', 'project_type' => 'site_web', 'project_description' => 'Site vitrine', 'budget' => '250k_500k', 'deadline' => '1_mois', 'status' => 'nouveau']);
         [, $q] = $this->tool('update_quote', ['id' => $quote->id, 'status' => 'devis_envoye', 'admin_notes' => 'Envoyé par WhatsApp']);
         $this->assertSame('devis_envoye', $q['updated']['status']);
 

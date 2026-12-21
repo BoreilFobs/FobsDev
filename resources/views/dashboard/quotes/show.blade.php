@@ -39,22 +39,37 @@
                 <div class="card-body">
                     <p class="prose mb-4">{{ $quote->project_description }}</p>
                     <dl class="details">
+                        @if($quote->activity)<dt>Activité</dt><dd>{{ $quote->activity }}</dd>@endif
                         <dt>Type</dt><dd>{{ $quote->project_type_label }}</dd>
-                        <dt>Budget</dt><dd class="fw-semibold">{{ number_format($quote->budget_range, 0, ',', ' ') }} €</dd>
-                        <dt>Délai souhaité</dt><dd>{{ $quote->deadline_label }}</dd>
-                        <dt>Nombre de pages</dt><dd>{{ $quote->number_of_pages ?? 'Non précisé' }}</dd>
+                        @if($quote->goal)<dt>Objectif</dt><dd>{{ App\Models\Quote::GOALS[$quote->goal] ?? $quote->goal }}</dd>@endif
+                        @if($quote->target_audience)<dt>Pour qui</dt><dd class="prose">{{ $quote->target_audience }}</dd>@endif
+                        @if($quote->number_of_pages)<dt>Pages</dt><dd>{{ $quote->number_of_pages }}</dd>@endif
+                        @if($quote->products)<dt>Produits</dt><dd>{{ App\Models\Quote::PRODUCTS[$quote->products] ?? $quote->products }}</dd>@endif
+                        @if(! empty($quote->payments))
+                            <dt>Paiements</dt>
+                            <dd class="chips">@foreach($quote->payments as $payment)<span class="badge bg-secondary">{{ App\Models\Quote::PAYMENTS[$payment] ?? $payment }}</span>@endforeach</dd>
+                        @endif
+                        @if($quote->platforms)<dt>Téléphones</dt><dd>{{ App\Models\Quote::PLATFORMS[$quote->platforms] ?? $quote->platforms }}</dd>@endif
+                        @if($quote->user_roles)<dt>Qui se connecte</dt><dd class="prose">{{ $quote->user_roles }}</dd>@endif
                         @if($quote->has_existing_site)
                             <dt>Site actuel</dt>
                             <dd>@if($quote->existing_site_url)<a href="{{ $quote->existing_site_url }}" target="_blank" rel="noopener">{{ $quote->existing_site_url }}</a>@else Oui, sans adresse donnée @endif</dd>
                         @endif
-                        @if($quote->need_content_writing || $quote->need_logo_design || $quote->need_hosting)
-                            <dt>Services en plus</dt>
-                            <dd class="chips">
-                                @if($quote->need_content_writing)<span class="badge bg-primary">Rédaction des contenus</span>@endif
-                                @if($quote->need_logo_design)<span class="badge bg-primary">Création du logo</span>@endif
-                                @if($quote->need_hosting)<span class="badge bg-primary">Hébergement</span>@endif
-                            </dd>
-                        @endif
+                        @if($quote->site_issues)<dt>Ce qui ne va plus</dt><dd class="prose">{{ $quote->site_issues }}</dd>@endif
+                        <dt>Budget</dt><dd class="fw-semibold">{{ $quote->budget_label }}</dd>
+                        <dt>Délai souhaité</dt><dd>{{ $quote->deadline_label }}</dd>
+                    </dl>
+                </div>
+            </section>
+
+            <section class="card">
+                <div class="card-header"><h5><i class="bi bi-box-seam" aria-hidden="true"></i>Ce qui est déjà prêt</h5></div>
+                <div class="card-body">
+                    <dl class="details">
+                        @foreach(['need_content_writing' => ['Textes', 'Fournis par le client', 'À écrire'], 'need_photos' => ['Photos', 'Fournies par le client', 'À trouver ou à faire'], 'need_logo_design' => ['Logo', 'Fourni par le client', 'À créer'], 'need_hosting' => ['Domaine et hébergement', 'Déjà pris', 'À prendre']] as $field => [$what, $ready, $todo])
+                            <dt>{{ $what }}</dt><dd>@if($quote->$field)<span class="badge bg-primary">{{ $todo }}</span>@else{{ $ready }}@endif</dd>
+                        @endforeach
+                        @if($quote->maintenance)<dt>Après la mise en ligne</dt><dd>{{ App\Models\Quote::MAINTENANCE[$quote->maintenance] ?? $quote->maintenance }}</dd>@endif
                     </dl>
                 </div>
             </section>
@@ -86,15 +101,10 @@
                 </section>
             @endif
 
-            @if($quote->target_audience || $quote->additional_info)
+            @if($quote->additional_info)
                 <section class="card">
                     <div class="card-header"><h5><i class="bi bi-chat-left-text" aria-hidden="true"></i>Autres précisions</h5></div>
-                    <div class="card-body">
-                        <dl class="details">
-                            @if($quote->target_audience)<dt>Public visé</dt><dd class="prose">{{ $quote->target_audience }}</dd>@endif
-                            @if($quote->additional_info)<dt>Informations</dt><dd class="prose">{{ $quote->additional_info }}</dd>@endif
-                        </dl>
-                    </div>
+                    <div class="card-body"><p class="prose mb-0">{{ $quote->additional_info }}</p></div>
                 </section>
             @endif
             <x-admin.journal :subject="$quote" type="quote" />
