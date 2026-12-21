@@ -139,7 +139,8 @@ class WhatsAppProspectionTest extends TestCase
         $lead = $this->lead(['category' => 'hotel', 'company_name' => 'Hôtel Sawa']);
 
         (new SendProspectionMessage($lead->id))->handle();
-        $this->assertStringStartsWith('Envoyé : Bonjour Hôtel Sawa, je suis Boreil', $lead->activities()->sole()->body);
+        $this->assertStringStartsWith('Envoyé : Bonjour Hôtel Sawa, je suis Boreil', $body = $lead->activities()->sole()->body);
+        $this->assertStringContainsString('consulting.fobs.dev/realisations', $body);
 
         (new SendProspectionMessage($lead->id, 'Re-bonjour {entreprise}'))->handle();
         $this->assertStringStartsWith('Message WhatsApp non envoyé : L’API WhatsApp a répondu 500', $lead->activities()->latest('id')->first()->body);
@@ -155,7 +156,7 @@ class WhatsAppProspectionTest extends TestCase
             ->assertSessionHasInput('wa_text', 'Bonjour Studio Lumière, je suis Boreil.');
         Http::assertSent(fn ($r) => str_contains($r->url(), 'generativelanguage') && $r->hasHeader('x-goog-api-key', 'cle-ia')
             && str_contains($prompt = $r['contents'][0]['parts'][0]['text'], 'Bonjour Studio Lumière, je suis Boreil, développeur web.')
-            && str_contains($prompt, 'Photographe de mariage') && str_contains($prompt, '40 mots au plus'));
+            && str_contains($prompt, 'Photographe de mariage') && str_contains($prompt, '40 mots au plus') && str_contains($prompt, 'consulting.fobs.dev/realisations'));
     }
 
     public function test_sector_messages_can_be_edited_and_reset(): void
