@@ -145,6 +145,19 @@ class WhatsAppProspectionTest extends TestCase
         $this->assertStringStartsWith('Message WhatsApp non envoyé : L’API WhatsApp a répondu 500', $lead->activities()->latest('id')->first()->body);
     }
 
+    public function test_the_ai_writes_a_short_message_from_what_is_known_of_the_lead(): void
+    {
+        config(['services.gemini.key' => 'cle-ia']);
+        $this->phone('open', ['generativelanguage.googleapis.com/*' => Http::response(['candidates' => [['content' => ['parts' => [['text' => '« Bonjour Studio Lumière, je suis Boreil. »']]]]]])]);
+        $lead = $this->lead();
+
+        $this->from(route('dashboard.leads.show', $lead))->post(route('dashboard.leads.whatsappDraft', $lead))
+            ->assertSessionHasInput('wa_text', 'Bonjour Studio Lumière, je suis Boreil.');
+        Http::assertSent(fn ($r) => str_contains($r->url(), 'generativelanguage') && $r->hasHeader('x-goog-api-key', 'cle-ia')
+            && str_contains($prompt = $r['contents'][0]['parts'][0]['text'], 'Bonjour Studio Lumière, je suis Boreil, développeur web.')
+            && str_contains($prompt, 'Photographe de mariage') && str_contains($prompt, '40 mots au plus'));
+    }
+
     public function test_sector_messages_can_be_edited_and_reset(): void
     {
         $lead = $this->lead();

@@ -20,16 +20,16 @@ class Prospection
 {
     /** The first message for each sector until the owner edits it; {entreprise} becomes the lead's name. */
     public const DEFAULTS = [
-        'restaurant' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites pour les restaurants : le menu en ligne, les réservations et les commandes sur WhatsApp, pour que les clients vous trouvent facilement sur Google. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'cafe' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites pour les cafés : la carte en ligne, les horaires, la localisation et les commandes sur WhatsApp. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'hotel' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites d’hôtel avec la présentation des chambres et la réservation en direct, pour recevoir plus de réservations sans passer par les commissions des plateformes. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'bar' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites pour les bars et lounges : la carte, les soirées à venir et les réservations de table. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'spa' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites pour les spas avec la liste des soins, les prix et la prise de rendez-vous en ligne. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'retail' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des boutiques en ligne avec le catalogue et la commande sur WhatsApp, pour vendre même quand la boutique est fermée. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'salon' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites pour les salons avec les prestations, les prix, les photos de vos réalisations et la prise de rendez-vous en ligne. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'photo' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des portfolios élégants pour les photographes, avec des galeries privées pour livrer les photos à vos clients. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'service' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites professionnels qui présentent vos services et vous apportent des demandes de clients depuis Google. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
-        'other' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites professionnels qui présentent votre activité et vous apportent des clients depuis Google. Vous pouvez voir mes réalisations sur fobs.dev. Est-ce qu’on peut en parler cette semaine ?',
+        'restaurant' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites de restaurant avec le menu en ligne et les commandes sur WhatsApp, pour que les clients vous trouvent sur Google. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'cafe' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites de café avec la carte, les horaires, le plan d’accès et les commandes sur WhatsApp. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'hotel' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites d’hôtel avec les chambres et la réservation en direct, sans commission des plateformes. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'bar' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites de bar et lounge avec la carte, les soirées à venir et la réservation de table. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'spa' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites de spa avec les soins, les prix et la prise de rendez-vous en ligne. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'retail' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des boutiques en ligne avec votre catalogue et la commande sur WhatsApp, pour vendre même boutique fermée. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'salon' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites de salon avec les prestations, les prix, vos photos et la prise de rendez-vous en ligne. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'photo' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des portfolios de photographe avec des galeries privées pour livrer les photos à vos clients. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'service' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites qui présentent vos services et vous amènent des demandes de clients depuis Google. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
+        'other' => 'Bonjour {entreprise}, je suis Boreil, développeur web. Je crée des sites qui présentent votre activité et vous amènent des clients depuis Google. Mes réalisations : fobs.dev. Je vous envoie une proposition ?',
     ];
 
     /** A batch sends at most this many; WhatsApp blocks numbers that write to many strangers at once. */
@@ -64,22 +64,28 @@ class Prospection
         return filled(config('services.gemini.key'));
     }
 
-    /** A message written by the AI for this lead, from its sector, description and notes (the old app's prompt). */
+    /** A short, direct message written by the AI for this lead, from its sector, description and site. */
     public static function aiDraft(Lead $lead): string
     {
         $category = Lead::getCategories()[$lead->category] ?? $lead->category;
-        $prompt = "Tu es Boreil, développeur web au Cameroun, et tu écris un premier message WhatsApp à une entreprise que tu prospectes.\n\n"
+        $prompt = "Tu es Boreil, développeur web au Cameroun. Écris le premier message WhatsApp à une entreprise qui ne te connaît pas. Va droit au but : elle doit comprendre en cinq secondes ce que tu proposes et pouvoir répondre oui.\n\n"
             ."ENTREPRISE\n- Nom : {$lead->company_name}\n- Secteur : {$category}\n- Ce qu’on sait : ".($lead->description ?: 'rien de plus')."\n"
             .($lead->website_url ? "- Site actuel : {$lead->website_url}\n" : "- Pas de site connu\n")
-            ."\nRÈGLES\n- 3 phrases au plus, en français simple et direct, ton détendu mais professionnel\n"
-            ."- Dis que tu es développeur web, propose une chose concrète utile à ce secteur, cite le nom de l’entreprise une fois\n"
-            ."- Invite à voir tes réalisations sur fobs.dev, termine par une question simple pour en discuter\n"
-            ."- Pas d’émoji, pas de formule commerciale, pas d’argot (canon, top, en jette…), n’invente aucun chiffre ni client\n"
+            ."\nLE MESSAGE, 40 mots au plus, dans cet ordre\n"
+            ."1. « Bonjour {$lead->company_name}, je suis Boreil, développeur web. »\n"
+            ."2. Une phrase : le site que tu fais pour ce type d’entreprise et ce qu’il lui apporte concrètement (clients trouvés sur Google, réservations, commandes, rendez-vous). Choisis l’apport d’après ce qu’on sait d’elle. S’il y a déjà un site, propose de le refaire, sans le critiquer.\n"
+            ."3. « Mes réalisations : fobs.dev. »\n"
+            ."4. Une seule question fermée qui demande la suite, comme « Je vous envoie une proposition ? »\n"
+            ."\nÀ ÉVITER\n- Compliments, « j’espère que vous allez bien », « je me permets », « n’hésitez pas » et toute phrase de politesse ou de remplissage\n"
+            ."- Questions sur leurs besoins en général, listes, plus d’une question\n"
+            ."- Émojis, points d’exclamation, argot\n"
+            ."- Chiffres, prix, clients ou résultats inventés\n"
+            ."\nEXEMPLE, pour un spa\nBonjour Spa Lotus, je suis Boreil, développeur web. Je crée des sites de spa avec les soins, les prix et la prise de rendez-vous en ligne. Mes réalisations : fobs.dev. Je vous envoie une proposition ?\n"
             ."\nRéponds seulement avec le message.";
         $res = Http::timeout(30)->withHeaders(['x-goog-api-key' => config('services.gemini.key')])
             ->post('https://generativelanguage.googleapis.com/v1beta/models/'.config('services.gemini.model').':generateContent', [
                 'contents' => [['parts' => [['text' => $prompt]]]],
-                'generationConfig' => ['temperature' => 0.8, 'maxOutputTokens' => 1024],
+                'generationConfig' => ['temperature' => 0.5, 'maxOutputTokens' => 1024],
             ]);
         $text = trim((string) $res->json('candidates.0.content.parts.0.text'), " \n\"«»");
         if (! $res->successful() || $text === '') {
