@@ -44,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
                 'leads' => Lead::needsFollowUp()->count(),
                 'quotes' => Quote::where('status', 'nouveau')->count(),
                 'contacts' => Contact::important()->where('status', 'nouveau')->count(),
+                'assistant' => Lead::whereNotNull('assistant_question')->count(),
             ]);
         });
     }

@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Activity;
 use App\Models\Lead;
+use App\Models\Setting;
 use App\Services\FirebaseService;
+use App\Services\Assistant;
 use App\Services\Prospection;
 use App\Services\WhatsApp;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use RuntimeException;
@@ -50,6 +53,7 @@ class WhatsAppController extends Controller
                 ->filter(fn (Activity $a) => $a->created_at >= $toContact->firstWhere('id', $a->subject_id)->updated_at)->pluck('subject_id')->unique()->all(),
             'pending' => Prospection::pending(),
             'categories' => Lead::getCategories(),
+            'waiting' => Lead::whereNotNull('assistant_question')->latest('assistant_asked_at')->get(),
         ]);
     }
 
@@ -104,20 +108,95 @@ class WhatsAppController extends Controller
         return back()->with('success', 'Message « '.Lead::getCategories()[$category].' » enregistré.');
     }
 
+    /** The "Assistant" card: on or off, the owner's personal number, the gentle first message. */
+    /** The assistant's page: its settings, the questions waiting on the owner, the conversations it carries. */
+    public function assistantPage()
+    {
+        return view('dashboard.whatsapp.assistant', [
+            'waiting' => Lead::whereNotNull('assistant_question')->latest('assistant_asked_at')->get(),
+            'answering' => Lead::where('assistant', true)->whereNull('assistant_question')->latest('updated_at')->get(),
+        ]);
+    }
+
+    public function assistant(Request $request)
+    {
+        $data = $request->validate([
+            'enabled' => 'boolean',
+            'ads' => 'boolean',
+            'opens' => 'required|integer|min:0|max:23',
+            'closes' => 'required|integer|min:1|max:24|gt:opens',
+            'owner_phone' => 'nullable|string|max:30',
+            'opener' => 'nullable|string|max:1000',
+            'notes' => 'nullable|string|max:3000',
+            'tags' => 'nullable|string|max:2000',
+        ], ['closes.gt' => 'L’heure de fin doit venir après l’heure de début.']);
+        $owner = filled($data['owner_phone'] ?? null) ? WhatsApp::number($data['owner_phone']) : null;
+        if (filled($data['owner_phone'] ?? null) && ! $owner) {
+            return back()->withErrors(['owner_phone' => '« '.$data['owner_phone'].' » n’est pas un numéro de téléphone.'])->withInput();
+        }
+        if ($owner && WhatsApp::samePhone($owner, WhatsApp::status()['number'] ?? null)) {
+            return back()->withErrors(['owner_phone' => 'C’est le numéro relié à fobs.dev : donnez votre numéro personnel, celui où l’assistant vous écrit.'])->withInput();
+        }
+        if ($request->boolean('enabled') && ! $owner) {
+            return back()->withErrors(['owner_phone' => 'Donnez votre numéro personnel : l’assistant vous y pose ses questions.'])->withInput();
+        }
+        $opener = trim((string) ($data['opener'] ?? ''));
+        $tags = Assistant::cleanTags(explode("\n", (string) ($data['tags'] ?? '')));
+        Setting::put('assistant.enabled', $request->boolean('enabled') ? '1' : null);
+        Setting::put('assistant.ads', $request->boolean('ads') ? null : '0');
+        Setting::put('assistant.opens', $data['opens'] == Assistant::OPENS ? null : (string) $data['opens']);
+        Setting::put('assistant.closes', $data['closes'] == Assistant::CLOSES ? null : (string) $data['closes']);
+        Setting::put('assistant.owner_phone', $owner);
+        Setting::put('assistant.opener', $opener === '' || $opener === Assistant::OPENER ? null : $opener);
+        Setting::put('assistant.notes', trim((string) ($data['notes'] ?? '')) ?: null);
+        Setting::put('assistant.tags', $tags === Assistant::TAGS ? null : implode("\n", $tags)); // empty: it labels nothing
+
+        return back()->with('success', $request->boolean('enabled') ? 'Assistant activé : il répond '.Assistant::hoursLabel().', heure du Cameroun.' : 'Réglages enregistrés. L’assistant est désactivé : il ne répond à personne.');
+    }
+
+    /** "Laisser l'assistant répondre" / "Mettre l'assistant en pause" on a lead's page. */
+    public function assistantLead(Request $request, Lead $lead)
+    {
+        if (! $request->boolean('on')) {
+            Assistant::pause($lead, 'vous l’avez mis en pause.');
+
+            return back()->with('success', 'L’assistant ne répond plus à '.$lead->company_name.'.');
+        }
+        if (! Assistant::allowed($lead->contact_phone)) {
+            return back()->withErrors(['assistant' => 'L’assistant ne parle pas aux numéros européens : là-bas, la loi demande de dire qu’on écrit avec une IA. Répondez vous-même.']);
+        }
+        $lead->update(['assistant' => true, 'assistant_question' => null, 'assistant_question_id' => null]);
+        $last = $lead->activities()->where('type', 'whatsapp')->latest('happened_at')->latest('id')->first();
+        if ($last && str_starts_with($last->body, 'Reçu : ')) {
+            Assistant::schedule($lead, $last); // the lead is waiting for an answer
+        }
+
+        return back()->with('success', 'L’assistant répond à '.$lead->company_name.(Assistant::enabled() ? '.' : ' dès que vous l’activez sur la page Prospection WhatsApp.'));
+    }
+
     /** "Envoyer à la sélection": queues the messages, spaced out. */
     public function batch(Request $request)
     {
         $data = $request->validate([
             'lead_ids' => 'required|array|max:'.Prospection::BATCH,
             'lead_ids.*' => 'integer|exists:leads,id',
-            'mode' => ['required', Rule::in(['modele', 'ia'])],
+            'mode' => ['required', Rule::in(['modele', 'ia', 'conversation'])],
         ], ['lead_ids.required' => 'Cochez au moins un prospect.', 'lead_ids.max' => 'Pas plus de '.Prospection::BATCH.' prospects à la fois : WhatsApp bloque les numéros qui écrivent à trop d’inconnus d’un coup.']);
         if (WhatsApp::status(true)['state'] !== 'open') {
             return back()->withErrors(['lead_ids' => 'Rien n’est programmé : le téléphone n’est pas relié à fobs.dev. Reliez-le dans la carte « Téléphone ».']);
         }
 
+        $conversation = $data['mode'] === 'conversation';
+        if ($conversation && ! Assistant::enabled()) {
+            return back()->withErrors(['lead_ids' => 'Rien n’est programmé : activez d’abord l’assistant dans la carte « Assistant ».']);
+        }
+
         // checked now, so a number without WhatsApp is said at once instead of failing minutes later
         $leads = Lead::whereIn('id', $data['lead_ids'])->get();
+        $european = collect();
+        if ($conversation) {
+            [$leads, $european] = $leads->partition(fn (Lead $l) => Assistant::allowed($l->contact_phone));
+        }
         $missing = WhatsApp::withoutAccount($leads->map(fn (Lead $l) => WhatsApp::number($l->contact_phone))->filter()->values()->all());
         [$none, $leads] = $leads->partition(fn (Lead $l) => in_array(WhatsApp::number($l->contact_phone), $missing, true));
         foreach ($none as $lead) {
@@ -126,11 +205,17 @@ class WhatsAppController extends Controller
         $warning = $none->isEmpty() ? null : 'Pas de compte WhatsApp, rien n’est programmé pour '
             .$none->map(fn (Lead $l) => $l->company_name.' ('.WhatsApp::pretty(WhatsApp::number($l->contact_phone)).')')->implode(', ')
             .($none->count() > 1 ? '. Vérifiez ces numéros sur leur fiche.' : '. Vérifiez ce numéro sur sa fiche.');
+        if ($european->isNotEmpty()) {
+            $warning = trim($warning.' L’assistant ne parle pas aux numéros européens, rien n’est programmé pour '.$european->pluck('company_name')->implode(', ').' : envoyez-leur le message du secteur.');
+        }
         if ($leads->isEmpty()) {
             return back()->withErrors(['lead_ids' => $warning]);
         }
         $since = self::exchanges()->max('id'); // the first message often leaves before the page is back: follow from here
-        $last = Prospection::queue($leads->values(), null, $data['mode'] === 'ia');
+        if ($conversation) {
+            Lead::whereIn('id', $leads->pluck('id'))->update(['assistant' => true]);
+        }
+        $last = Prospection::queue($leads->values(), $conversation ? Assistant::opener() : null, $data['mode'] === 'ia');
 
         return back()->with('success', trans_choice('{1} 1 message programmé, il part vers :time.|[2,*] :count messages programmés, un toutes les minutes environ ; le dernier part vers :time.', $leads->count(), ['time' => $last->format('H:i')]))
             ->with('error', $warning)->with('wa_since', $since ?? 0);
@@ -164,16 +249,28 @@ class WhatsAppController extends Controller
         return back()->withInput(['wa_text' => $text, 'follow_up_on' => $request->input('follow_up_on')]);
     }
 
-    /** Posted by the Evolution API for every message the phone receives; only leads' messages are kept. */
+    /**
+     * Posted by the Evolution API for every message on the phone: the owner's answers to the assistant, messages typed on
+     * the phone, and leads' messages (a Facebook ad contact becomes a lead); anything else is ignored.
+     */
     public function webhook(Request $request, string $token)
     {
         abort_unless(hash_equals(WhatsApp::webhookToken(), $token), 404);
-        if ($request->input('event') === 'messages.upsert' && ($reply = Prospection::incoming((array) $request->input('data')))) {
+        $data = (array) $request->input('data');
+        $id = $data['key']['id'] ?? null;
+        if ($request->input('event') !== 'messages.upsert' || ($id && ! Cache::add("whatsapp.seen.$id", true, now()->addHour()))
+            || Assistant::fromPhone($data) || Assistant::fromOwner($data)) {
+            return response()->noContent();
+        }
+        if ($reply = Prospection::incoming($data)) {
             try {
-                app(FirebaseService::class)->sendToAllAdmins($reply['lead']->company_name.' a répondu sur WhatsApp', Str::limit($reply['text'], 140), ['url' => route('dashboard.leads.show', $reply['lead'])]);
+                app(FirebaseService::class)->sendToAllAdmins(
+                    $reply['new'] ? 'Nouveau contact de la publicité : '.$reply['lead']->company_name : $reply['lead']->company_name.' a répondu sur WhatsApp',
+                    Str::limit($reply['text'], 140), ['url' => route('dashboard.leads.show', $reply['lead'])]);
             } catch (Throwable) {
                 // no push key on this machine: the reply is in the journal all the same
             }
+            Assistant::schedule($reply['lead'], $reply['activity']);
         }
 
         return response()->noContent();

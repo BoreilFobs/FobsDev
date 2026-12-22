@@ -7,6 +7,7 @@
     $state = $status['state'];
     $phone = fn (?string $n) => $n && strlen($n) === 12 ? '+'.substr($n, 0, 3).' '.substr($n, 3, 3).' '.substr($n, 6, 2).' '.substr($n, 8, 2).' '.substr($n, 10, 2) : ($n ? '+'.$n : '');
     $ai = App\Services\Prospection::aiAvailable();
+    $assistantOn = App\Services\Assistant::enabled();
 @endphp
 
 @section('content')
@@ -126,6 +127,17 @@
                 </div>
             </section>
 
+            <section class="card" id="assistant">
+                <div class="card-header"><h5><i class="bi bi-robot" aria-hidden="true"></i>Assistant IA</h5></div>
+                <div class="card-body d-grid gap-2">
+                    <p class="mb-0">@if($assistantOn)<span class="badge bg-success">Actif</span> Il répond {{ App\Services\Assistant::hoursLabel() }}, heure du Cameroun.@else<span class="badge bg-secondary">Désactivé</span> Il ne répond à personne.@endif</p>
+                    @if($waiting->isNotEmpty())
+                        <p class="mb-0"><a href="{{ route('dashboard.assistant') }}">{{ $waiting->count() > 1 ? $waiting->count().' questions attendent votre réponse' : 'Une question attend votre réponse' }}</a></p>
+                    @endif
+                    <a href="{{ route('dashboard.assistant') }}" class="btn btn-outline-secondary"><i class="bi bi-sliders" aria-hidden="true"></i>Régler l’assistant</a>
+                </div>
+            </section>
+
             <section class="card">
                 <div class="card-header"><h5><i class="bi bi-hourglass-split" aria-hidden="true"></i>Envois programmés</h5></div>
                 <div class="card-body">
@@ -193,6 +205,10 @@
                         <div class="form-check">
                             <input class="form-check-input" type="radio" name="mode" id="mode-ia" value="ia" @disabled(! $ai)>
                             <label class="form-check-label" for="mode-ia">Un message écrit par l’IA pour chacun @unless($ai)<span class="text-muted">(clé Gemini à ajouter)</span>@endunless</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="mode" id="mode-conversation" value="conversation" @disabled(! $assistantOn)>
+                            <label class="form-check-label" for="mode-conversation">L’accroche « {{ Str::limit(App\Services\Assistant::opener(), 70) }} », puis l’assistant mène la conversation @unless($assistantOn)<span class="text-muted">(assistant à activer)</span>@endunless</label>
                         </div>
                     </fieldset>
                     <p class="form-text m-0">Les messages partent un par un, toutes les 40 à 90 secondes, même si vous fermez cette page. Chacun s’inscrit dans le journal du prospect, avec une relance prévue 3 jours après.</p>

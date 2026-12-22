@@ -82,17 +82,7 @@ class Prospection
             ."- Chiffres, prix, clients ou résultats inventés\n"
             ."\nEXEMPLE, pour un spa\nBonjour Spa Lotus, je suis Boreil, développeur web. Je crée des sites de spa avec les soins, les prix et la prise de rendez-vous en ligne. Mes réalisations : consulting.fobs.dev/realisations. Je vous envoie une proposition ?\n"
             ."\nRéponds seulement avec le message.";
-        $res = Http::timeout(30)->withHeaders(['x-goog-api-key' => config('services.gemini.key')])
-            ->post('https://generativelanguage.googleapis.com/v1beta/models/'.config('services.gemini.model').':generateContent', [
-                'contents' => [['parts' => [['text' => $prompt]]]],
-                'generationConfig' => ['temperature' => 0.5, 'maxOutputTokens' => 1024],
-            ]);
-        $text = trim((string) $res->json('candidates.0.content.parts.0.text'), " \n\"«»");
-        if (! $res->successful() || $text === '') {
-            throw new RuntimeException('L’IA n’a pas pu écrire le message ('.($res->json('error.message') ?? $res->status()).').');
-        }
-
-        return $text;
+        return trim(self::gemini($prompt), " \n\"«»");
     }
 
     /** The message a queued send uses: the given text, the AI's, or the sector's (also when the AI fails). */
@@ -146,32 +136,39 @@ class Prospection
         return ['count' => $jobs->count(), 'until' => ($t = $jobs->max('available_at')) ? Carbon::createFromTimestamp($t)->timezone(config('app.timezone')) : null];
     }
 
+    /** Where a Click-to-WhatsApp ad contact's first message says it comes from. */
+    public const FROM_AD = 'Arrivé par la publicité Facebook';
+
     /**
      * A message that reached the linked phone (Evolution "messages.upsert" data). When it comes from a lead, it goes in
-     * the lead's journal, the lead moves to "Réponse reçue" and shows in today's list. Anything else is ignored, never stored.
+     * the lead's journal, the lead moves to "Réponse reçue" and shows in today's list. The first message of someone who
+     * tapped the Facebook ad makes them a lead. Anything else is ignored, never stored.
+     * Returns ['lead', 'text', 'activity', 'new' => true for a lead just made from the ad] or null.
      */
     public static function incoming(array $data): ?array
     {
-        $key = $data['key'] ?? [];
-        if (($key['fromMe'] ?? true) !== false) {
+        if (($data['key']['fromMe'] ?? true) !== false) {
             return null;
         }
-        $jid = collect([$key['remoteJid'] ?? null, $key['remoteJidAlt'] ?? null, $key['senderPn'] ?? null])
-            ->first(fn ($j) => is_string($j) && str_ends_with($j, '@s.whatsapp.net'));
-        $lead = $jid ? Lead::whereNotNull('contact_phone')->get()->first(fn (Lead $l) => WhatsApp::samePhone($l->contact_phone, strstr($jid, '@', true))) : null;
-        if (! $lead) {
-            return null;
+        $phone = self::phone($data);
+        $lead = $phone ? Lead::whereNotNull('contact_phone')->get()->first(fn (Lead $l) => WhatsApp::samePhone($l->contact_phone, $phone)) : null;
+        $text = self::text($data);
+        $ad = $phone && ! $lead ? self::adTitle($data) : null;
+        if ($ad !== null && $text !== null) {
+            $name = trim((string) ($data['pushName'] ?? ''));
+            $lead = Lead::create([
+                'company_name' => $name !== '' ? $name : 'Contact '.WhatsApp::pretty($phone),
+                'contact_person' => $name !== '' ? $name : null,
+                'contact_phone' => WhatsApp::pretty($phone),
+                'category' => 'other',
+                'description' => self::FROM_AD.($ad !== '' ? ' « '.$ad.' »' : '').'.',
+                'status' => Lead::STATUS_NOT_TOUCHED,
+                'priority' => Lead::PRIORITY_HIGH,
+                'assistant' => Assistant::forAds() && Assistant::allowed($phone),
+            ]);
         }
-
-        $m = $data['message'] ?? [];
-        $text = $m['conversation'] ?? $m['extendedTextMessage']['text'] ?? $m['imageMessage']['caption'] ?? $m['videoMessage']['caption'] ?? null;
-        $text ??= match (true) {
-            isset($m['audioMessage']) => '[message vocal]', isset($m['imageMessage']) => '[photo]', isset($m['videoMessage']) => '[vidéo]',
-            isset($m['documentMessage']) || isset($m['documentWithCaptionMessage']) => '[document]', isset($m['stickerMessage']) => '[autocollant]',
-            isset($m['contactMessage']) => '[contact]', isset($m['locationMessage']) => '[position]', default => null,
-        };
-        if ($text === null) {
-            return null; // reactions, edits, read receipts
+        if (! $lead || $text === null) {
+            return null; // not a lead; or a reaction, an edit, a read receipt
         }
         $body = 'Reçu : '.$text;
         $at = isset($data['messageTimestamp']) ? Carbon::createFromTimestamp((int) $data['messageTimestamp'])->timezone(config('app.timezone')) : now();
@@ -179,10 +176,63 @@ class Prospection
             return null; // the same message delivered twice
         }
 
-        $lead->activities()->create(['type' => 'whatsapp', 'body' => $body, 'happened_at' => $at]);
+        $activity = $lead->activities()->create(['type' => 'whatsapp', 'body' => $body, 'happened_at' => $at]);
         $lead->advanceTo(Lead::STATUS_RESPONSE_RECEIVED);
         $lead->update(['last_contact_date' => $at, 'next_follow_up_date' => today()]);
 
-        return ['lead' => $lead, 'text' => $text];
+        return ['lead' => $lead, 'text' => $text, 'activity' => $activity, 'new' => $ad !== null];
+    }
+
+    /** The other side's number (digits) in a webhook message, whether WhatsApp gave a phone address or a private id. */
+    public static function phone(array $data): ?string
+    {
+        $key = $data['key'] ?? [];
+        $jid = collect([$key['remoteJid'] ?? null, $key['remoteJidAlt'] ?? null, $key['senderPn'] ?? null])
+            ->first(fn ($j) => is_string($j) && str_ends_with($j, '@s.whatsapp.net'));
+
+        return $jid ? strstr($jid, '@', true) : null;
+    }
+
+    /** A webhook message as text; what cannot be read becomes [message vocal], [photo]…; null for reactions and receipts. */
+    public static function text(array $data): ?string
+    {
+        $m = $data['message'] ?? [];
+        $text = $m['conversation'] ?? $m['extendedTextMessage']['text'] ?? $m['imageMessage']['caption'] ?? $m['videoMessage']['caption'] ?? null;
+
+        return $text ?? match (true) {
+            isset($m['audioMessage']) => '[message vocal]', isset($m['imageMessage']) => '[photo]', isset($m['videoMessage']) => '[vidéo]',
+            isset($m['documentMessage']) || isset($m['documentWithCaptionMessage']) => '[document]', isset($m['stickerMessage']) => '[autocollant]',
+            isset($m['contactMessage']) => '[contact]', isset($m['locationMessage']) => '[position]', default => null,
+        };
+    }
+
+    /** The ad's title when the message was sent from a Click-to-WhatsApp ad ('' when it has none), else null. */
+    public static function adTitle(array $data): ?string
+    {
+        $contexts = array_merge([$data['contextInfo'] ?? null], array_map(fn ($part) => is_array($part) ? ($part['contextInfo'] ?? null) : null, (array) ($data['message'] ?? [])));
+        foreach (array_filter($contexts, 'is_array') as $c) {
+            if (($c['conversionSource'] ?? null) === 'FB_Ads' || ($c['externalAdReply']['sourceType'] ?? null) === 'ad') {
+                return trim((string) ($c['externalAdReply']['title'] ?? ''));
+            }
+        }
+
+        return null;
+    }
+
+    /** Asks Gemini; with $schema the answer is JSON in that shape. Throws a RuntimeException in French when it fails. */
+    public static function gemini(string $prompt, ?array $schema = null): string
+    {
+        $config = ['temperature' => $schema ? 0.3 : 0.5, 'maxOutputTokens' => $schema ? 2048 : 1024] + ($schema ? ['responseMimeType' => 'application/json', 'responseSchema' => $schema] : []);
+        $res = Http::timeout(30)->withHeaders(['x-goog-api-key' => config('services.gemini.key')])
+            ->post('https://generativelanguage.googleapis.com/v1beta/models/'.config('services.gemini.model').':generateContent', [
+                'contents' => [['parts' => [['text' => $prompt]]]],
+                'generationConfig' => $config,
+            ]);
+        $text = trim((string) $res->json('candidates.0.content.parts.0.text'));
+        if (! $res->successful() || $text === '') {
+            throw new RuntimeException('L’IA n’a pas pu écrire le message ('.($res->json('error.message') ?? $res->status()).').');
+        }
+
+        return $text;
     }
 }

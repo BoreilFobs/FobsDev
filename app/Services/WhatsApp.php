@@ -89,7 +89,6 @@ class WhatsApp
         Cache::forget('whatsapp.status');
     }
 
-    /** Sends a text from the linked phone; shows "typing…" for a second first. Throws with a reason in French. */
     /** Words every "no account" error contains, so the pages can pick those out. */
     public const NO_ACCOUNT = 'n’a pas de compte WhatsApp';
 
@@ -162,8 +161,11 @@ class WhatsApp
         return array_values(array_filter($numbers, fn ($n) => ! array_intersect(self::candidates($n), $on)));
     }
 
-    /** Sends now. Every failure is a RuntimeException whose message says what happened and what to do. */
-    public static function send(?string $phone, string $text): void
+    /**
+     * Sends now, after showing "typing…" for $typing milliseconds, and returns the message's WhatsApp id.
+     * Every failure is a RuntimeException whose message says what happened and what to do.
+     */
+    public static function send(?string $phone, string $text, int $typing = 1200): ?string
     {
         if (blank($phone)) {
             throw new RuntimeException('Ce prospect n’a pas de numéro de téléphone : ajoutez-le sur sa fiche.');
@@ -178,18 +180,29 @@ class WhatsApp
         }
         foreach (self::candidates($number) as $try) {
             try {
-                $res = self::api(40)->post('/message/sendText/'.self::instance(), ['number' => $try, 'text' => $text, 'delay' => 1200]);
+                $res = self::api(40)->post('/message/sendText/'.self::instance(), ['number' => $try, 'text' => $text, 'delay' => $typing]);
             } catch (ConnectionException) {
                 throw new RuntimeException('L’API WhatsApp n’a pas répondu en 40 secondes. Le message est peut-être parti : regardez dans WhatsApp avant de le renvoyer.');
             }
             if ($res->successful()) {
-                return;
+                $id = $res->json('key.id');
+                if ($id) {
+                    Cache::put("whatsapp.sent.$id", true, now()->addDay()); // so its echo is not taken for one typed on the phone
+                }
+
+                return $id;
             }
             if (! str_contains($res->body(), '"exists":false')) {
                 throw new RuntimeException(self::reason($res));
             }
         }
         throw new RuntimeException(self::noAccountMessage($number));
+    }
+
+    /** Whether this message id left from fobs.dev rather than from the phone itself. */
+    public static function sentHere(string $id): bool
+    {
+        return Cache::has("whatsapp.sent.$id");
     }
 
     /** The same person whatever the format: the last nine digits. */

@@ -91,6 +91,60 @@
         </div>
 
         <div class="col-12 col-lg-4 d-grid gap-3 align-content-start">
+            @if(App\Services\WhatsApp::configured() && $lead->contact_phone)
+                <section class="card" id="assistant">
+                    <div class="card-header"><h5><i class="bi bi-robot" aria-hidden="true"></i>Assistant WhatsApp</h5></div>
+                    <div class="card-body d-grid gap-2">
+                        @if($lead->assistant_question)
+                            <p class="mb-0"><span class="badge bg-primary">Attend votre réponse</span></p>
+                            <p class="mb-0">{{ $lead->assistant_question }}</p>
+                            <p class="form-text m-0">Répondez à son message sur votre numéro personnel.</p>
+                        @elseif($lead->assistant)
+                            <p class="mb-0"><span class="badge bg-success">Il répond à ce prospect</span>@unless(App\Services\Assistant::enabled()) <span class="text-muted">quand vous l’activerez</span>@endunless</p>
+                        @else
+                            <p class="text-muted mb-0">Il ne répond pas à ce prospect : c’est vous qui écrivez.</p>
+                        @endif
+                        <form action="{{ route('dashboard.leads.assistant', $lead) }}" method="POST">
+                            @csrf
+                            @method('PATCH')
+                            <input type="hidden" name="on" value="{{ $lead->assistant ? 0 : 1 }}">
+                            <button type="submit" class="btn btn-outline-secondary w-100"><i class="bi bi-{{ $lead->assistant ? 'pause' : 'play' }}" aria-hidden="true"></i>{{ $lead->assistant ? 'Mettre l’assistant en pause' : 'Laisser l’assistant répondre' }}</button>
+                        </form>
+                        @error('assistant')<p class="text-danger small mb-0">{{ $message }}</p>@enderror
+                    </div>
+                </section>
+            @endif
+            <section class="card" id="etiquettes">
+                <div class="card-header"><h5><i class="bi bi-tags" aria-hidden="true"></i>Étiquettes</h5></div>
+                <div class="card-body d-grid gap-2">
+                    @if($lead->tags)
+                        <ul class="chips list-unstyled mb-0">
+                            @foreach($lead->tags as $tag)
+                                <li>
+                                    <form action="{{ route('dashboard.leads.tags', $lead) }}" method="POST" class="tag">
+                                        @csrf
+                                        @method('PATCH')
+                                        <input type="hidden" name="remove" value="{{ $tag }}">
+                                        <a href="{{ route('dashboard.leads.index', ['tag' => $tag]) }}" title="Les prospects avec cette étiquette">{{ $tag }}</a>
+                                        <button type="submit" aria-label="Retirer l’étiquette {{ $tag }}"><i class="bi bi-x" aria-hidden="true"></i></button>
+                                    </form>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @else
+                        <p class="text-muted mb-0">Aucune étiquette.</p>
+                    @endif
+                    <form action="{{ route('dashboard.leads.tags', $lead) }}" method="POST" class="d-flex gap-2">
+                        @csrf
+                        @method('PATCH')
+                        <label for="tag-add" class="visually-hidden">Ajouter une étiquette</label>
+                        <input class="form-control" id="tag-add" name="add" list="tag-list" maxlength="40" placeholder="Ajouter une étiquette" required>
+                        <datalist id="tag-list">@foreach(array_diff(App\Services\Assistant::tags(), $lead->tags ?? []) as $tag)<option value="{{ $tag }}">@endforeach</datalist>
+                        <button type="submit" class="btn btn-outline-secondary"><i class="bi bi-plus-lg" aria-hidden="true"></i>Ajouter</button>
+                    </form>
+                </div>
+            </section>
+
             <section class="card">
                 <div class="card-header"><h5><i class="bi bi-check2-square" aria-hidden="true"></i>Tâches</h5></div>
                 @if($tasks->isNotEmpty())

@@ -278,6 +278,12 @@ a.stat:hover { border-color: var(--line-strong); color: var(--text); }
 .prose { white-space: pre-line; line-height: 1.65; }
 .quick-actions { display: grid; gap: 0.5rem; }
 .chips { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tag { display: inline-flex; align-items: center; gap: 0.1rem; margin: 0; padding: 0 0.15rem 0 0.6rem; border-radius: 6px; background: var(--surface-3); font-size: 0.85rem; font-weight: 550; }
+.tag a { color: var(--text-2); text-decoration: none; }
+.tag a:hover { color: var(--text); text-decoration: underline; }
+.tag button { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); }
+.tag button:hover { background: var(--hover); color: var(--text); }
+.tag a:focus-visible, .tag button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 @media (max-width: 575.98px) {
   .stats { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   .stat { padding: 0.8rem 0.9rem; }

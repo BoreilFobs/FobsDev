@@ -57,7 +57,7 @@ class AiAccessTest extends TestCase
             'today', 'tasks_by_project', 'list_tasks', 'list_sprints', 'add_sprint', 'update_sprint', 'list_projects', 'list_leads', 'list_quotes', 'list_messages', 'money_summary', 'list_portfolio', 'get',
             'add_task', 'update_task', 'add_project', 'update_project', 'add_payment', 'log_exchange', 'add_lead', 'update_lead', 'update_quote', 'update_message',
             'add_expense', 'update_expense', 'add_recurring_expense', 'update_recurring_expense', 'set_currency', 'add_portfolio_item', 'update_portfolio_item',
-            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template',
+            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template', 'update_whatsapp_assistant',
         ], $names->all());
         $tools = collect($this->rpc('tools/list')->json('result.tools'))->keyBy('name');
         $this->assertTrue($tools['today']['annotations']['readOnlyHint']);
@@ -217,6 +217,29 @@ class AiAccessTest extends TestCase
         [$err] = $this->tool('add_expense', ['label' => 'X', 'amount' => -5, 'category' => 'publicite']);
         $this->assertTrue($err);
         $this->assertSame(0, Task::count() + Expense::count());
+    }
+
+    public function test_the_assistant_labels_leads_and_sets_up_the_whatsapp_assistant(): void
+    {
+        [$error, $added] = $this->tool('add_lead', ['company_name' => 'Pressing Royal', 'tags' => ['Urgent', ' Site  vitrine ', 'Urgent']]);
+        $this->assertFalse($error);
+        $this->assertSame(['Urgent', 'Site vitrine'], $added['added']['tags']);
+        $this->tool('add_lead', ['company_name' => 'Chez Wou']);
+
+        [, $found] = $this->tool('list_leads', ['tag' => 'Site vitrine']);
+        $this->assertSame(['Pressing Royal'], collect($found['leads'])->pluck('company')->all());
+
+        [, $updated] = $this->tool('update_lead', ['id' => $added['added']['id'], 'tags' => []]);
+        $this->assertArrayNotHasKey('tags', $updated['updated']);
+
+        [$error, $settings] = $this->tool('update_whatsapp_assistant', ['ads' => false, 'opens' => 9, 'closes' => 19, 'notes' => 'Pas de logos.', 'labels' => ['Chaud', 'Froid']]);
+        $this->assertFalse($error);
+        $this->assertFalse($settings['answers_ad_contacts']);
+        $this->assertSame('from 9:00 to 19:00 Cameroon time', $settings['hours']);
+        $this->assertSame(['Chaud', 'Froid'], $settings['labels']);
+        $this->assertSame('Pas de logos.', $settings['notes']);
+        [$error] = $this->tool('update_whatsapp_assistant', ['opens' => 20]);
+        $this->assertTrue($error); // after the closing hour
     }
 
     public function test_a_revoked_key_stops_working(): void

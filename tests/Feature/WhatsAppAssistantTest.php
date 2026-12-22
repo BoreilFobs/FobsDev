@@ -1,0 +1,362 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\WhatsAppController;
+use App\Jobs\AssistantReply;
+use App\Jobs\SendProspectionMessage;
+use App\Models\Lead;
+use App\Models\Setting;
+use App\Models\User;
+use App\Services\Assistant;
+use App\Services\Prospection;
+use App\Services\WhatsApp;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Tests\TestCase;
+
+class WhatsAppAssistantTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const OWNER = '237699112233';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->mock(\App\Services\FirebaseService::class)->shouldIgnoreMissing(); // no push key in tests
+        $this->actingAs(User::factory()->create());
+        config(['services.evolution' => ['url' => 'https://evo.test', 'key' => 'cle-test', 'instance' => 'FobsDev'], 'services.gemini.key' => 'cle-ia', 'services.gemini.model' => 'modele-test']);
+        Cache::flush();
+        Setting::put('assistant.enabled', '1');
+        Setting::put('assistant.owner_phone', self::OWNER);
+        $this->travelTo(Carbon::parse('2026-12-22 10:00', Assistant::TIMEZONE));
+    }
+
+    /** Evolution and Gemini stand-ins; each decision is one answer of the AI, in order; sends get ids A1, A2… */
+    private function fake(array ...$decisions): void
+    {
+        $ai = Http::sequence();
+        foreach ($decisions as $d) {
+            $ai->push(['candidates' => [['content' => ['parts' => [['text' => json_encode($d + ['messages' => [], 'resume' => ''])]]]]]]);
+        }
+        $sent = Http::sequence();
+        foreach (range(1, 9) as $n) {
+            $sent->push(['key' => ['id' => "A$n"]], 201);
+        }
+        Http::fake([
+            'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
+            'evo.test/chat/whatsappNumbers/*' => fn (Request $r) => Http::response(collect($r['numbers'])->map(fn ($n) => ['exists' => true, 'jid' => "$n@s.whatsapp.net", 'number' => $n])->all()),
+            'evo.test/message/sendText/*' => $sent,
+            'generativelanguage.googleapis.com/*' => $ai,
+        ]);
+    }
+
+    private function webhook(string $number, string $text, array $data = []): void
+    {
+        $this->postJson(route('whatsapp.webhook', WhatsApp::webhookToken()), ['event' => 'messages.upsert', 'instance' => 'FobsDev', 'data' => array_replace_recursive([
+            'key' => ['remoteJid' => "$number@s.whatsapp.net", 'fromMe' => false, 'id' => uniqid()], 'message' => ['conversation' => $text], 'messageTimestamp' => now()->timestamp,
+        ], $data)])->assertNoContent();
+    }
+
+    private function fromAd(string $name): array
+    {
+        return ['pushName' => $name, 'contextInfo' => ['conversionSource' => 'FB_Ads', 'externalAdReply' => ['title' => 'Votre site web pro — Devis gratuit', 'sourceType' => 'ad']]];
+    }
+
+    private function lead(array $extra = []): Lead
+    {
+        return Lead::create($extra + ['company_name' => 'Le Bon Goût', 'category' => 'restaurant', 'description' => 'Restaurant à Douala', 'status' => Lead::STATUS_EMAIL_SENT, 'contact_phone' => '677000011', 'assistant' => true]);
+    }
+
+    private function sentTo(string $number): array
+    {
+        return Http::recorded(fn (Request $r) => str_contains($r->url(), 'sendText') && $r['number'] === $number)->map(fn ($pair) => $pair[0]['text'])->values()->all();
+    }
+
+    public function test_someone_from_the_facebook_ad_becomes_a_lead_and_gets_an_answer(): void
+    {
+        $this->fake(['action' => 'repondre', 'messages' => ['Bonjour Mireille, merci pour votre message. Quelle est votre activité ?'], 'resume' => 'Contact de la publicité']);
+
+        $this->webhook('237655123456', 'Bonjour ! Puis-je obtenir plus d’informations à ce sujet ?', $this->fromAd('Mireille'));
+
+        $lead = Lead::sole();
+        $this->assertSame('Mireille', $lead->company_name);
+        $this->assertSame('+237 655 12 34 56', $lead->contact_phone);
+        $this->assertSame(Prospection::FROM_AD.' « Votre site web pro — Devis gratuit ».', $lead->description);
+        $this->assertSame(Lead::STATUS_RESPONSE_RECEIVED, $lead->status);
+        $this->assertTrue($lead->assistant);
+        $this->assertSame(['Reçu : Bonjour ! Puis-je obtenir plus d’informations à ce sujet ?', 'Envoyé par l’assistant : Bonjour Mireille, merci pour votre message. Quelle est votre activité ?'],
+            $lead->activities()->orderBy('id')->pluck('body')->all());
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'sendText') && $r['number'] === '237655123456' && $r['delay'] > 1200); // "typing…" first
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'cliqué sur ta publicité'));
+
+        // a European number from the ad is a lead too, but the owner answers it
+        $this->webhook('393331234567', 'Buongiorno', $this->fromAd('Giulia'));
+        $giulia = Lead::where('company_name', 'Giulia')->sole();
+        $this->assertFalse($giulia->assistant);
+        $this->assertSame(['Reçu : Buongiorno'], $giulia->activities()->pluck('body')->all());
+
+        // someone not from the ad and not a lead stays private
+        $this->webhook('237655000999', 'Salut frère');
+        $this->assertSame(2, Lead::count());
+    }
+
+    public function test_a_doubt_goes_to_the_owner_and_the_answer_comes_back_to_the_lead(): void
+    {
+        $lead = $this->lead();
+        $this->fake(
+            ['action' => 'demander', 'messages' => ['Je vérifie et je reviens vers vous.'], 'question' => 'Faites-vous les applications iPhone ?', 'resume' => 'Restaurant qui veut une application'],
+            ['action' => 'repondre', 'messages' => ['Oui, je fais aussi les applications iPhone.']],
+        );
+        $this->webhook('237677000011', 'Vous faites aussi les applications iPhone ?');
+
+        $lead->refresh();
+        $this->assertSame('Faites-vous les applications iPhone ?', $lead->assistant_question);
+        $this->assertSame('A2', $lead->assistant_question_id); // A1 went to the lead
+        $this->assertSame(['Je vérifie et je reviens vers vous.'], $this->sentTo('237677000011'));
+        $this->assertStringContainsString("Question sur Le Bon Goût (#{$lead->id})", $this->sentTo(self::OWNER)[0]);
+        $this->assertStringContainsString('Faites-vous les applications iPhone ?', $this->sentTo(self::OWNER)[0]);
+
+        // the owner replies to that message from their personal number
+        $this->webhook(self::OWNER, '', ['message' => ['conversation' => null, 'extendedTextMessage' => ['text' => 'Oui, Android et iPhone', 'contextInfo' => ['stanzaId' => 'A2']]]]);
+
+        $lead->refresh();
+        $this->assertNull($lead->assistant_question);
+        $this->assertTrue($lead->assistant);
+        $this->assertSame(['Je vérifie et je reviens vers vous.', 'Oui, je fais aussi les applications iPhone.'], $this->sentTo('237677000011'));
+        $this->assertContains('Réponse de Boreil : Oui, Android et iPhone', $lead->activities()->pluck('body')->all());
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'Boreil t’a répondu, sers-t’en) : Oui, Android et iPhone'));
+    }
+
+    public function test_the_owner_can_take_the_conversation_back(): void
+    {
+        $lead = $this->lead(['assistant_question' => 'Quel prix pour 3 pages ?', 'assistant_question_id' => 'Q9', 'assistant_asked_at' => now()]);
+        $this->fake();
+
+        $this->webhook(self::OWNER, "#{$lead->id} stop");
+
+        $lead->refresh();
+        $this->assertFalse($lead->assistant);
+        $this->assertNull($lead->assistant_question);
+        $this->assertContains('Assistant en pause : vous reprenez la conversation.', $lead->activities()->pluck('body')->all());
+    }
+
+    public function test_a_message_typed_on_the_phone_pauses_the_assistant_but_its_own_echo_does_not(): void
+    {
+        $lead = $this->lead();
+        $this->fake();
+
+        Cache::put('whatsapp.sent.SENT1', true); // a message fobs.dev sent, coming back from the phone
+        $this->webhook('237677000011', 'Message de l’assistant', ['key' => ['fromMe' => true, 'id' => 'SENT1']]);
+        $this->assertSame(0, $lead->activities()->count());
+        $this->assertTrue($lead->refresh()->assistant);
+
+        $this->webhook('237677000011', 'Je vous appelle demain', ['key' => ['fromMe' => true, 'id' => 'PHONE1']]);
+        $lead->refresh();
+        $this->assertFalse($lead->assistant);
+        $this->assertSame(['Envoyé par vous : Je vous appelle demain', 'Assistant en pause : vous avez écrit vous-même au prospect.'], $lead->activities()->orderBy('id')->pluck('body')->all());
+    }
+
+    public function test_a_lead_ready_for_a_call_is_handed_over(): void
+    {
+        $lead = $this->lead();
+        $this->fake(['action' => 'passer_la_main', 'messages' => ['Avec plaisir, je vous appelle dans la journée.'], 'question' => 'Il veut être appelé demain matin.', 'resume' => 'Restaurant prêt pour un site vitrine']);
+
+        $this->webhook('237677000011', 'Vous pouvez m’appeler demain ?');
+
+        $this->assertFalse($lead->refresh()->assistant);
+        $owner = $this->sentTo(self::OWNER)[0];
+        $this->assertStringStartsWith("À vous : Le Bon Goût (#{$lead->id}), +237 677 00 00 11", $owner);
+        $this->assertStringContainsString('Il veut être appelé demain matin.', $owner);
+        $this->assertStringContainsString(route('dashboard.leads.show', $lead), $owner);
+    }
+
+    public function test_it_only_writes_during_its_hours_and_waits_for_the_lead_to_stop_typing(): void
+    {
+        Setting::put('assistant.opens', '9');
+        Setting::put('assistant.closes', '18');
+        $this->assertFalse(Assistant::open(Carbon::parse('2026-12-22 18:30', Assistant::TIMEZONE)));
+        $this->assertSame(9, Assistant::slot(Carbon::parse('2026-12-22 18:30', Assistant::TIMEZONE))->timezone(Assistant::TIMEZONE)->hour);
+        $this->assertTrue(Assistant::open(Carbon::parse('2026-12-22 09:05', Assistant::TIMEZONE)));
+        Setting::put('assistant.opens', null);
+        Setting::put('assistant.closes', null);
+
+        $lead = $this->lead();
+        $received = $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Reçu : Bonsoir', 'happened_at' => now()]);
+        $this->travelTo(Carbon::parse('2026-12-22 23:10', Assistant::TIMEZONE));
+        Queue::fake();
+
+        Assistant::schedule($lead, $received);
+        Queue::assertPushed(AssistantReply::class, function (AssistantReply $job) {
+            $at = Carbon::instance($job->delay)->timezone(Assistant::TIMEZONE);
+
+            return $at->isSameDay(Carbon::parse('2026-12-23', Assistant::TIMEZONE)) && $at->hour === 8;
+        });
+
+        // a turn that comes due at night waits for the morning
+        Queue::fake();
+        (new AssistantReply($lead->id, $received->id))->handle();
+        Queue::assertPushed(AssistantReply::class, fn (AssistantReply $job) => Carbon::instance($job->delay)->timezone(Assistant::TIMEZONE)->hour === 8);
+
+        // in the day, an older turn steps aside when the lead wrote again
+        $this->travelTo(Carbon::parse('2026-12-23 10:00', Assistant::TIMEZONE));
+        $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Reçu : Et aussi…', 'happened_at' => now()]);
+        Http::fake();
+        (new AssistantReply($lead->id, $received->id))->handle();
+        Http::assertNothingSent();
+    }
+
+    public function test_a_failure_hands_the_lead_to_the_owner(): void
+    {
+        $lead = $this->lead();
+        Http::fake([
+            'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
+            'evo.test/message/sendText/*' => Http::response(['key' => ['id' => 'A1']], 201),
+            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota']], 429),
+        ]);
+
+        $this->webhook('237677000011', 'Bonjour');
+
+        $this->assertFalse($lead->refresh()->assistant);
+        $this->assertContains(WhatsAppController::FAILED.'L’IA n’a pas pu écrire le message (quota).', $lead->activities()->pluck('body')->all());
+        $this->assertStringContainsString('Je n’ai pas pu lui répondre', $this->sentTo(self::OWNER)[0]);
+    }
+
+    public function test_a_batch_can_open_with_the_gentle_message_and_hand_over_to_the_assistant(): void
+    {
+        $this->fake();
+        Queue::fake();
+        $douala = $this->lead(['assistant' => false, 'status' => Lead::STATUS_NOT_TOUCHED]);
+        $milan = $this->lead(['company_name' => 'Trattoria Milano', 'assistant' => false, 'status' => Lead::STATUS_NOT_TOUCHED, 'contact_phone' => '+39 333 123 4567']);
+
+        $this->post(route('dashboard.whatsapp.batch'), ['lead_ids' => [$douala->id, $milan->id], 'mode' => 'conversation'])
+            ->assertSessionHas('error', fn ($e) => str_contains($e, 'Trattoria Milano'));
+
+        $this->assertTrue($douala->refresh()->assistant);
+        $this->assertFalse($milan->refresh()->assistant);
+        Queue::assertPushed(SendProspectionMessage::class, 1);
+        Queue::assertPushed(SendProspectionMessage::class, fn ($job) => $job->leadId === $douala->id && $job->text === Assistant::OPENER);
+
+        Setting::put('assistant.enabled', null);
+        $this->post(route('dashboard.whatsapp.batch'), ['lead_ids' => [$douala->id], 'mode' => 'conversation'])->assertSessionHasErrors('lead_ids');
+    }
+
+    public function test_the_assistant_page_saves_its_settings(): void
+    {
+        $this->fake();
+        $put = fn (array $data) => $this->put(route('dashboard.assistant.update'), $data + ['ads' => '1', 'opens' => '8', 'closes' => '22']);
+
+        $put(['enabled' => '1', 'owner_phone' => ''])->assertSessionHasErrors('owner_phone');
+        $put(['enabled' => '1', 'owner_phone' => '+237 690 00 00 00'])->assertSessionHasErrors('owner_phone'); // the linked number
+        $put(['enabled' => '1', 'owner_phone' => '6 99 44 55 66', 'opener' => 'Bonjour {entreprise}, j’espère que vous allez bien.'])->assertSessionHasNoErrors();
+        $this->assertTrue(Assistant::enabled());
+        $this->assertSame('237699445566', Assistant::ownerPhone());
+        $this->assertSame('Bonjour {entreprise}, j’espère que vous allez bien.', Assistant::opener());
+
+        $put(['enabled' => '0', 'owner_phone' => '699445566', 'opener' => ''])->assertSessionHasNoErrors();
+        $this->assertFalse(Assistant::enabled());
+        $this->assertSame(Assistant::OPENER, Assistant::opener());
+
+        // the other settings: the ad contacts, the hours, what it must know, the labels
+        $put(['enabled' => '1', 'owner_phone' => '699445566', 'ads' => '0', 'opens' => '9', 'closes' => '18',
+            'notes' => 'Le paiement se fait en deux fois.', 'tags' => "  Chaud \nBoutique   en ligne\n\nChaud\n"])->assertSessionHasNoErrors();
+        $this->assertFalse(Assistant::forAds());
+        $this->assertSame([9, 18], Assistant::hours());
+        $this->assertSame('Le paiement se fait en deux fois.', Assistant::notes());
+        $this->assertSame(['Chaud', 'Boutique en ligne'], Assistant::tags());
+        $this->assertStringContainsString('Le paiement se fait en deux fois.', Assistant::prompt($this->lead()));
+        $put(['enabled' => '1', 'owner_phone' => '699445566', 'opens' => '18', 'closes' => '9'])->assertSessionHasErrors('closes');
+        $put(['enabled' => '1', 'owner_phone' => '699445566', 'tags' => ''])->assertSessionHasNoErrors();
+        $this->assertSame([], Assistant::tags()); // no labels: it puts none
+        $this->assertTrue(Assistant::forAds());
+        $this->assertSame([8, 22], Assistant::hours());
+
+        $waiting = $this->lead(['company_name' => 'Pressing Royal', 'contact_phone' => '677000022', 'assistant_question' => 'Faites-vous les logos ?', 'assistant_asked_at' => now()]);
+        $this->get(route('dashboard.assistant'))->assertOk()->assertSee('Votre numéro personnel')->assertSee('Ce qu’il doit savoir')
+            ->assertSee('Faites-vous les logos ?')->assertSee('Arrêter l’assistant pour Le Bon Goût', false);
+        $this->lead(['company_name' => 'Chez Wou', 'contact_phone' => '677000033', 'assistant' => false, 'status' => Lead::STATUS_NOT_TOUCHED]); // the send window shows when someone is to contact
+        $this->get(route('dashboard.whatsapp'))->assertOk()->assertSee('Régler l’assistant', false)->assertSee('puis l’assistant mène la conversation', false);
+    }
+
+    public function test_the_assistant_labels_the_lead_as_the_conversation_goes(): void
+    {
+        $lead = $this->lead(['tags' => ['Urgent']]);
+        $this->fake(['action' => 'repondre', 'messages' => ['Très bien. Vous avez déjà vos photos ?'], 'etiquettes' => ['Boutique en ligne', 'Urgent', 'Inventée']]);
+
+        $this->webhook('237677000011', 'Il me faut une boutique en ligne avant la fin du mois');
+
+        $this->assertSame(['Urgent', 'Boutique en ligne'], $lead->refresh()->tags); // only labels from the list, none twice
+        $this->assertContains('Étiquettes ajoutées par l’assistant : Boutique en ligne', $lead->activities()->pluck('body')->all());
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage')
+            && $r['generationConfig']['responseSchema']['properties']['etiquettes']['items']['enum'] === Assistant::TAGS
+            && str_contains($r['contents'][0]['parts'][0]['text'], 'Déjà posées : Urgent'));
+    }
+
+    public function test_ad_contacts_wait_for_the_owner_when_their_switch_is_off(): void
+    {
+        Setting::put('assistant.ads', '0');
+        $this->fake();
+
+        $this->webhook('237655123456', 'Bonjour, c’est pour le site', $this->fromAd('Mireille'));
+
+        $this->assertFalse(Lead::sole()->assistant);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') || str_contains($r->url(), 'sendText'));
+    }
+
+    public function test_labels_are_added_and_removed_on_the_lead_page_and_filter_the_list(): void
+    {
+        $lead = $this->lead();
+        $other = $this->lead(['company_name' => 'Chez Wou', 'contact_phone' => '677000033']);
+
+        $this->patch(route('dashboard.leads.tags', $lead), ['add' => '  Devis à préparer '])->assertRedirect(route('dashboard.leads.show', $lead).'#etiquettes');
+        $this->patch(route('dashboard.leads.tags', $lead), ['add' => 'Rappeler lundi']);
+        $this->patch(route('dashboard.leads.tags', $lead), ['add' => 'Rappeler lundi']);
+        $this->assertSame(['Devis à préparer', 'Rappeler lundi'], $lead->refresh()->tags);
+        $this->get(route('dashboard.leads.show', $lead))->assertOk()->assertSee('Retirer l’étiquette Rappeler lundi', false);
+
+        $this->get(route('dashboard.leads.index', ['tag' => 'Rappeler lundi']))->assertOk()->assertSee('Le Bon Goût')->assertDontSee('Chez Wou');
+
+        $this->patch(route('dashboard.leads.tags', $lead), ['remove' => 'Devis à préparer']);
+        $this->patch(route('dashboard.leads.tags', $lead), ['remove' => 'Rappeler lundi']);
+        $this->assertNull($lead->refresh()->tags);
+        $this->assertNull($other->refresh()->tags);
+    }
+
+    public function test_the_lead_page_switches_the_assistant_for_that_lead(): void
+    {
+        $this->fake(['action' => 'repondre', 'messages' => ['Bonjour, je reviens vers vous.']]);
+        $lead = $this->lead(['assistant' => false]);
+        $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Reçu : Bonjour ?', 'happened_at' => now()]);
+
+        $this->get(route('dashboard.leads.show', $lead))->assertSee('Laisser l’assistant répondre');
+        $this->patch(route('dashboard.leads.assistant', $lead), ['on' => 1])->assertSessionHasNoErrors();
+        $this->assertTrue($lead->refresh()->assistant);
+        $this->assertSame(['Bonjour, je reviens vers vous.'], $this->sentTo('237677000011')); // the waiting lead is answered
+
+        $this->patch(route('dashboard.leads.assistant', $lead), ['on' => 0]);
+        $this->assertFalse($lead->refresh()->assistant);
+
+        $milan = $this->lead(['company_name' => 'Trattoria Milano', 'assistant' => false, 'contact_phone' => '+39 333 123 4567']);
+        $this->patch(route('dashboard.leads.assistant', $milan), ['on' => 1])->assertSessionHasErrors('assistant');
+    }
+
+    public function test_the_prompt_holds_only_real_facts_and_follows_where_the_lead_comes_from(): void
+    {
+        $cold = $this->lead();
+        $ad = $this->lead(['company_name' => 'Mireille', 'description' => Prospection::FROM_AD.' « Votre site web pro — Devis gratuit ».', 'contact_phone' => '655123456']);
+
+        foreach ([$cold, $ad] as $lead) {
+            $prompt = Assistant::prompt($lead);
+            $this->assertStringContainsString('Sites vitrines dès 100 000 FCFA', $prompt);
+            $this->assertStringContainsString('consulting.fobs.dev/realisations', $prompt);
+            $this->assertStringContainsString('assistant virtuel de Boreil', $prompt);
+        }
+        $this->assertStringContainsString('simple bonjour', Assistant::prompt($cold));
+        $this->assertStringContainsString('cliqué sur ta publicité', Assistant::prompt($ad));
+    }
+}

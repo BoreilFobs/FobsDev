@@ -1,0 +1,381 @@
+<?php
+
+namespace App\Services;
+
+use App\Http\Controllers\WhatsAppController;
+use App\Jobs\AssistantReply;
+use App\Models\Activity;
+use App\Models\Lead;
+use App\Models\Setting;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
+/**
+ * The WhatsApp assistant: it carries on the conversation with the leads it is on for (people who tapped the Facebook ad,
+ * leads first written to with the gentle opener), during the hours set on its page (8:00 to 22:00 Cameroon time by
+ * default), in the owner's name. When it lacks something, it asks the owner on their personal number and uses the answer;
+ * when the lead wants a call, a price discussion or is ready, it hands the conversation over. It labels the lead as the
+ * conversation goes. Every message lands in the lead's journal.
+ */
+class Assistant
+{
+    public const TIMEZONE = 'Africa/Douala';
+
+    public const OPENS = 8;
+
+    public const CLOSES = 22;
+
+    public const OPENER = 'Bonjour, j’espère que vous allez bien. Je suis Boreil, développeur web.';
+
+    public const ACTIONS = ['repondre', 'demander', 'passer_la_main', 'terminer'];
+
+    /** The labels it may put on a lead until the owner sets their own list. */
+    public const TAGS = ['Très intéressé', 'Site vitrine', 'Boutique en ligne', 'Application', 'Petit budget', 'Urgent', 'Contenu prêt', 'Veut un appel', 'Devis à préparer', 'Pas intéressé'];
+
+    public static function enabled(): bool
+    {
+        return Setting::get('assistant.enabled') === '1' && Prospection::aiAvailable();
+    }
+
+    /** The owner's personal number (digits), where the assistant asks its questions. */
+    public static function ownerPhone(): ?string
+    {
+        return Setting::get('assistant.owner_phone');
+    }
+
+    public static function opener(): string
+    {
+        return Setting::get('assistant.opener') ?? self::OPENER;
+    }
+
+    /** Whether people who tap the Facebook ad get answered by the assistant (they become leads either way). */
+    public static function forAds(): bool
+    {
+        return Setting::get('assistant.ads') !== '0';
+    }
+
+    /** [opening hour, closing hour], Cameroon time. */
+    public static function hours(): array
+    {
+        return [(int) (Setting::get('assistant.opens') ?? self::OPENS), (int) (Setting::get('assistant.closes') ?? self::CLOSES)];
+    }
+
+    /** "de 8 h à 22 h", for the admin pages. */
+    public static function hoursLabel(): string
+    {
+        [$opens, $closes] = self::hours();
+
+        return "de $opens h à $closes h";
+    }
+
+    /** What the owner wants it to know: extra facts and instructions, above its own. */
+    public static function notes(): ?string
+    {
+        return Setting::get('assistant.notes');
+    }
+
+    /** @return list<string> the labels it may put on a lead */
+    public static function tags(): array
+    {
+        $own = Setting::get('assistant.tags');
+
+        return $own === null ? self::TAGS : array_values(array_filter(array_map('trim', explode("\n", $own))));
+    }
+
+    /** Trimmed, single-spaced, unique labels of 40 characters at most. */
+    public static function cleanTags(array $tags): array
+    {
+        return array_values(array_unique(array_filter(array_map(fn ($t) => Str::limit(Str::squish((string) $t), 40, ''), $tags))));
+    }
+
+    /** European numbers (+3…, +4…) stay with the owner: there people must be told they are talking to an AI. */
+    public static function allowed(?string $phone): bool
+    {
+        $number = WhatsApp::number($phone);
+
+        return $number !== null && ! in_array($number[0], ['3', '4'], true);
+    }
+
+    public static function open(Carbon $at): bool
+    {
+        $hour = $at->copy()->timezone(self::TIMEZONE)->hour;
+        [$opens, $closes] = self::hours();
+
+        return $hour >= $opens && $hour < $closes;
+    }
+
+    /** $at when the assistant may write then, else its next opening time in Cameroon, plus a few minutes. */
+    public static function slot(Carbon $at): Carbon
+    {
+        if (self::open($at)) {
+            return $at;
+        }
+        [$opens, $closes] = self::hours();
+        $local = $at->copy()->timezone(self::TIMEZONE);
+        $morning = $local->copy()->setTime($opens, random_int(0, 20));
+
+        return ($local->hour >= $closes ? $morning->addDay() : $morning)->timezone(config('app.timezone'));
+    }
+
+    /** After a lead's message: answer in a minute or two, as a person would, once they have stopped typing. */
+    public static function schedule(Lead $lead, Activity $received): void
+    {
+        if (self::enabled() && $lead->assistant && ! $lead->assistant_question) {
+            AssistantReply::dispatch($lead->id, $received->id)->delay(self::slot(now()->addSeconds(random_int(40, 100))));
+        }
+    }
+
+    /** Reads the conversation, asks the AI what to do, and does it. */
+    public static function reply(Lead $lead): void
+    {
+        $decision = self::decide($lead);
+        foreach ($decision['messages'] as $text) {
+            WhatsApp::send($lead->contact_phone, $text, min(12000, max(2500, mb_strlen($text) * 50)));
+            $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par l’assistant : '.$text, 'happened_at' => now()]);
+        }
+        if ($decision['messages']) {
+            $lead->update(['last_contact_date' => now()]);
+        }
+        self::tag($lead, $decision['etiquettes']);
+        match ($decision['action']) {
+            'demander' => self::ask($lead, $decision['question'] ?: 'Que dois-je répondre ?', $decision['resume']),
+            'passer_la_main' => self::handOver($lead, $decision['question'] ?: 'Le prospect attend la suite.', $decision['resume']),
+            'terminer' => self::pause($lead, 'le prospect n’est pas intéressé.'),
+            default => null,
+        };
+    }
+
+    /** ['action', 'messages' => [...], 'question', 'resume', 'etiquettes' => [...]] from the AI, cleaned up. $activities: a conversation to try instead of the journal. */
+    public static function decide(Lead $lead, ?Collection $activities = null): array
+    {
+        $schema = ['type' => 'OBJECT', 'properties' => [
+            'action' => ['type' => 'STRING', 'enum' => self::ACTIONS],
+            'messages' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
+            'question' => ['type' => 'STRING'],
+            'resume' => ['type' => 'STRING'],
+        ], 'required' => ['action', 'messages', 'resume']];
+        if ($tags = self::tags()) {
+            $schema['properties']['etiquettes'] = ['type' => 'ARRAY', 'items' => ['type' => 'STRING', 'enum' => $tags]];
+        }
+        $answer = json_decode(Prospection::gemini(self::prompt($lead, $activities), $schema), true);
+        if (! is_array($answer)) {
+            throw new RuntimeException('L’IA a répondu dans un format illisible.');
+        }
+
+        $action = in_array($answer['action'] ?? null, self::ACTIONS, true) ? $answer['action'] : 'passer_la_main';
+        if ($action === 'repondre' && trim((string) ($answer['question'] ?? '')) !== '') {
+            $action = 'demander'; // it asked the owner something: wait for the answer
+        }
+
+        return [
+            'action' => $action,
+            'messages' => array_slice(array_values(array_filter(array_map(fn ($m) => Str::limit(trim((string) $m), 1000, ''), (array) ($answer['messages'] ?? [])))), 0, 3),
+            'question' => trim((string) ($answer['question'] ?? '')),
+            'resume' => trim((string) ($answer['resume'] ?? '')),
+            'etiquettes' => array_values(array_intersect(self::tags(), (array) ($answer['etiquettes'] ?? []))),
+        ];
+    }
+
+    public static function prompt(Lead $lead, ?Collection $activities = null): string
+    {
+        $fromAd = str_starts_with((string) $lead->description, Prospection::FROM_AD);
+        $notes = trim((string) self::notes());
+        $tags = self::tags();
+        $category = Lead::getCategories()[$lead->category] ?? $lead->category;
+        $activities ??= $lead->activities()->whereIn('type', ['whatsapp', 'note'])->latest('happened_at')->latest('id')->take(40)->get()->reverse();
+        $lines = $activities->map(function (Activity $a) {
+                $text = Str::after($a->body, ' : ');
+                $who = match (true) {
+                    str_starts_with($a->body, 'Reçu : ') => 'Prospect',
+                    str_starts_with($a->body, 'Envoyé') => 'Toi (Boreil)',
+                    str_starts_with($a->body, 'Question à Boreil : ') => '(Tu as demandé à Boreil)',
+                    str_starts_with($a->body, 'Réponse de Boreil : ') => '(Boreil t’a répondu, sers-t’en)',
+                    default => null,
+                };
+
+                return $who ? '['.$a->happened_at->timezone(self::TIMEZONE)->format('d/m H:i')."] $who : $text" : null;
+            })->filter()->implode("\n");
+
+        $goal = $fromAd
+            ? "Il a cliqué sur ta publicité qui propose un site web professionnel avec un devis gratuit : il attend une réponse. Dans ton premier message, remercie-le et présente-toi en une phrase (Boreil, développeur web), puis demande son activité. Ensuite, comprends son projet pour lui préparer le devis : une question à la fois, dans cet ordre, en sautant ce que tu sais déjà ou ce qui va de soi (une boutique sert à vendre) : son activité ; ce qu’il faut créer (site vitrine, boutique en ligne, application) ; l’objectif principal, seulement pour un site vitrine ou une application ; ce qui est déjà prêt (textes, photos, logo) ; pour quand ; son budget (tu peux citer les prix de départ). Dès que tu connais l’activité, le type, le délai et le budget (ou qu’il veut des conseils), dis-lui que tu lui prépares son devis et reviens vers lui, et choisis passer_la_main. S’il préfère tout écrire d’un coup, donne-lui le formulaire de devis."
+            : "Tu lui as écrit en premier avec un simple bonjour : il ne te connaît pas encore. Amène la conversation, naturellement, jusqu’à ton offre. 1. Il répond au bonjour : remercie-le et vérifie que tu parles bien à {$lead->company_name}. S’il demande pourquoi tu écris, dis-le simplement en une phrase (tu crées des sites pour les entreprises comme la sienne) sans te présenter à nouveau. Puis demande comment ses clients le trouvent aujourd’hui, ou comment il reçoit commandes, réservations ou rendez-vous selon son activité. 2. Rebondis sur sa réponse : montre ce qu’un site changerait pour lui (être trouvé sur Google, recevoir des commandes, des réservations ou des rendez-vous), sans critiquer ce qu’il fait. 3. Présente ton offre en une phrase avec le lien de tes réalisations et demande s’il veut une proposition. 4. Il dit oui : dis-lui que tu lui prépares une proposition et reviens vers lui, et choisis passer_la_main.";
+
+        return "Tu écris sur WhatsApp à la place de Boreil Fobasso, développeur web basé à Yaoundé, au Cameroun. Tu écris en son nom, à la première personne, comme lui : simple, poli, chaleureux et bref.\n\n"
+            ."EN FACE\n- Nom : {$lead->company_name}\n".($lead->contact_person && $lead->contact_person !== $lead->company_name ? "- Contact : {$lead->contact_person}\n" : '')
+            ."- Secteur : {$category}\n- Ce qu’on sait : ".($lead->description ?: 'rien de plus')."\n".($lead->website_url ? "- Site actuel : {$lead->website_url}\n" : '')
+            ."\nLE BUT\n$goal\n"
+            ."\nCE QUE TU PROPOSES, les seuls faits que tu peux donner\n- Sites vitrines dès 100 000 FCFA, livrés en 2 à 4 semaines\n- Boutiques en ligne dès 250 000 FCFA\n- Applications web et mobiles : prix sur devis\n- Tes réalisations : consulting.fobs.dev/realisations\n- Le formulaire de devis détaillé : fobs.dev/devis\n- Et ce que Boreil t’a répondu dans la conversation\n"
+            .($notes !== '' ? "\nCE QUE BOREIL VEUT QUE TU SACHES, vrai, et ses consignes passent avant les tiennes\n$notes\n" : '')
+            ."\nRÈGLES\n- 1 ou 2 messages courts, 30 mots au plus chacun. Une seule question, un seul point d’interrogation, et termine par elle, sauf quand tu choisis terminer.\n"
+            ."- Pas de liste, pas d’émoji, pas de « n’hésitez pas », pas de phrase vide comme « je suis là pour vous aider ».\n"
+            ."- Langue : celle du dernier message du prospect. Français par défaut, en vouvoyant et avec les accents ; anglais seulement si le prospect t’écrit en anglais.\n"
+            ."- Tu es Boreil : ne parle jamais de lui à la troisième personne au prospect, sauf pour dire que tu es son assistant quand on te le demande.\n"
+            ."- Ne te présente pas deux fois et ne renvoie pas un lien déjà envoyé.\n"
+            ."- On te demande un prix : donne le prix de départ qui correspond (une commande en ligne, c’est une boutique), sans dire ce qu’il comprend, et propose-lui un devis précis. Pour un prix exact, une remise ou une négociation, choisis passer_la_main.\n"
+            ."- N’invente rien : aucun autre prix, délai, remise, client, référence, fonctionnalité promise ni date de rendez-vous. S’il te manque une information pour répondre, écris au prospect que tu vérifies et reviens vers lui, et choisis demander, avec la question précise pour Boreil.\n"
+            ."- Message vocal, photo ou document ([message vocal], [photo], [document]…) : tu ne peux pas les voir. Choisis demander en demandant à Boreil ce qu’il contient ; au prospect, rien ou un court « Je regarde ça ».\n"
+            ."- On te demande si tu es un robot, une IA ou un assistant : dis-lui la vérité dans un message, par exemple « Je suis l’assistant virtuel de Boreil. Il va prendre le relais. » Ne prétends jamais être humain. Puis choisis passer_la_main.\n"
+            ."- Il veut un appel, un rendez-vous, ou il est prêt à commander : choisis passer_la_main.\n"
+            ."- Quand tu choisis passer_la_main, écris-lui un message court qui annonce la suite (tu reviens vers lui), sauf si son message est hors sujet, agressif ou incompréhensible : alors n’écris rien.\n"
+            ."- Il n’est pas intéressé ou demande d’arrêter : remercie-le en une phrase et choisis terminer.\n"
+            .($tags ? "\nÉTIQUETTES, pour son suivi\n- Déjà posées : ".($lead->tags ? implode(', ', $lead->tags) : 'aucune')."\n- Ajoute seulement celles que le prospect a dites ou montrées lui-même, jamais une supposition ni une simple demande d’information, parmi : ".implode(', ', $tags).". Aucune si rien de nouveau.\n" : '')
+            ."\nLA CONVERSATION, la plus ancienne en premier\n".($lines ?: '(rien encore)')."\n"
+            ."\nRéponds en JSON. action : repondre, demander (tu attends une information de Boreil), passer_la_main ou terminer. messages : ce que tu envoies au prospect maintenant, vide si rien. question : pour Boreil quand tu choisis demander ou passer_la_main, ce qu’il doit savoir ou faire. resume : une phrase, qui est le prospect et ce qu’il veut.".($tags ? ' etiquettes : celles à ajouter.' : '');
+    }
+
+    /** Puts a question to the owner on their personal number and waits for the answer before writing to the lead again. */
+    public static function ask(Lead $lead, string $question, string $summary): void
+    {
+        if (! self::ownerPhone()) {
+            self::handOver($lead, $question, $summary);
+
+            return;
+        }
+        $id = self::tellOwner("Question sur {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$question\n\nRépondez à ce message, je transmets. Répondez « stop » pour reprendre la conversation vous-même.");
+        if (! $id) {
+            self::pause($lead, 'ma question n’a pas pu partir sur votre numéro personnel : '.$question);
+
+            return;
+        }
+        $lead->update(['assistant_question' => $question, 'assistant_question_id' => $id, 'assistant_asked_at' => now()]);
+        $lead->activities()->create(['type' => 'note', 'body' => 'Question à Boreil : '.$question, 'happened_at' => now()]);
+    }
+
+    /** Stops answering this lead and tells the owner what is expected of them. */
+    public static function handOver(Lead $lead, string $what, string $summary): void
+    {
+        self::pause($lead, $what);
+        self::tellOwner("À vous : {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$what\n\nJe ne réponds plus à ce prospect. Sa fiche : ".route('dashboard.leads.show', $lead));
+    }
+
+    /** Adds labels to the lead and says so in its journal. */
+    public static function tag(Lead $lead, array $tags): void
+    {
+        $new = array_values(array_diff($tags, $lead->tags ?? []));
+        if ($new) {
+            $lead->update(['tags' => [...($lead->tags ?? []), ...$new]]);
+            $lead->activities()->create(['type' => 'note', 'body' => 'Étiquettes ajoutées par l’assistant : '.implode(', ', $new), 'happened_at' => now()]);
+        }
+    }
+
+    public static function pause(Lead $lead, string $why): void
+    {
+        $lead->update(['assistant' => false, 'assistant_question' => null, 'assistant_question_id' => null]);
+        $lead->activities()->create(['type' => 'note', 'body' => 'Assistant en pause : '.$why, 'happened_at' => now()]);
+    }
+
+    /**
+     * A message from the owner's personal number: the answer to a pending question, matched by the message it replies
+     * to, a "#12" at the start, or else the latest question. Returns false when the sender is not the owner.
+     */
+    public static function fromOwner(array $data): bool
+    {
+        $owner = self::ownerPhone();
+        if (! $owner || ($data['key']['fromMe'] ?? true) !== false || ! WhatsApp::samePhone(Prospection::phone($data), $owner)) {
+            return false;
+        }
+        $text = trim((string) Prospection::text($data));
+        if ($text === '') {
+            return true;
+        }
+        if (str_starts_with($text, '[')) {
+            self::tellOwner('Je ne lis que le texte : répondez-moi par écrit.');
+
+            return true;
+        }
+        $quoted = collect([$data['contextInfo'] ?? null])->merge(array_values((array) ($data['message'] ?? [])))
+            ->map(fn ($part) => is_array($part) ? ($part['stanzaId'] ?? $part['contextInfo']['stanzaId'] ?? null) : null)->filter()->first();
+        $waiting = Lead::whereNotNull('assistant_question');
+        $lead = ($quoted ? (clone $waiting)->where('assistant_question_id', $quoted)->first() : null)
+            ?? (preg_match('/^#(\d+)\b/', $text, $m) ? (clone $waiting)->find($m[1]) : null)
+            ?? (clone $waiting)->latest('assistant_asked_at')->first();
+        if (! $lead) {
+            self::tellOwner('Aucune question en attente : rien à transmettre.');
+
+            return true;
+        }
+        $text = trim((string) preg_replace('/^#\d+\s*/', '', $text));
+        $lead->activities()->create(['type' => 'note', 'body' => 'Réponse de Boreil : '.$text, 'happened_at' => now()]);
+        if (mb_strtolower($text) === 'stop') {
+            self::pause($lead, 'vous reprenez la conversation.');
+
+            return true;
+        }
+        $lead->update(['assistant_question' => null, 'assistant_question_id' => null]);
+        $last = $lead->activities()->where('type', 'whatsapp')->where('body', 'like', 'Reçu : %')->max('id') ?? 0;
+        AssistantReply::dispatch($lead->id, $last)->delay(self::slot(now()->addSeconds(random_int(20, 60))));
+
+        return true;
+    }
+
+    /**
+     * A message sent from the linked phone itself. fobs.dev's own sends echo back here too, so it is looked at half a
+     * minute later, once the send has recorded its id: one the owner typed goes in the lead's journal and, when the
+     * assistant was on, puts it on pause. Returns false for any other message.
+     */
+    public static function fromPhone(array $data): bool
+    {
+        if (($data['key']['fromMe'] ?? false) !== true) {
+            return false;
+        }
+        $id = $data['key']['id'] ?? null;
+        $phone = Prospection::phone($data);
+        $text = Prospection::text($data);
+        if ($id && $phone && $text !== null) {
+            dispatch(fn () => self::typedOnPhone($id, $phone, $text))->delay(now()->addSeconds(30));
+        }
+
+        return true;
+    }
+
+    public static function typedOnPhone(string $id, string $phone, string $text): void
+    {
+        if (WhatsApp::sentHere($id) || WhatsApp::samePhone($phone, self::ownerPhone())) {
+            return;
+        }
+        $lead = Lead::whereNotNull('contact_phone')->get()->first(fn (Lead $l) => WhatsApp::samePhone($l->contact_phone, $phone));
+        if (! $lead) {
+            return;
+        }
+        $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par vous : '.$text, 'happened_at' => now()]);
+        $lead->update(['last_contact_date' => now()]);
+        if ($lead->assistant) {
+            self::pause($lead, 'vous avez écrit vous-même au prospect.');
+        }
+    }
+
+    /** Writes to the owner's personal number (and their phone's notifications); returns the WhatsApp message id. */
+    public static function tellOwner(string $text): ?string
+    {
+        try {
+            app(FirebaseService::class)->sendToAllAdmins('Assistant WhatsApp', Str::limit($text, 140), ['url' => route('dashboard.whatsapp')]);
+        } catch (Throwable) {
+            // no push key on this machine
+        }
+        if (! self::ownerPhone()) {
+            return null;
+        }
+        try {
+            return WhatsApp::send(self::ownerPhone(), $text);
+        } catch (RuntimeException) {
+            return null;
+        }
+    }
+
+    /** Something went wrong while answering: the lead is not left waiting, the owner takes over. */
+    public static function failed(Lead $lead, string $reason): void
+    {
+        $lead->activities()->create(['type' => 'note', 'body' => WhatsAppController::FAILED.$reason, 'happened_at' => now()]);
+        self::handOver($lead, 'Je n’ai pas pu lui répondre : '.$reason, '');
+    }
+
+    private static function who(Lead $lead): string
+    {
+        $number = WhatsApp::number($lead->contact_phone);
+
+        return $number ? WhatsApp::pretty($number) : (string) $lead->contact_phone;
+    }
+}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Lead;
+use App\Services\Assistant;
 use App\Services\FirebaseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,6 +49,10 @@ class LeadController extends Controller
             $query->where('priority', $request->priority);
         }
 
+        if ($request->filled('tag')) {
+            $query->whereJsonContains('tags', $request->tag);
+        }
+
         // Filter by assigned user
         if ($request->filled('assigned_to')) {
             $query->where('assigned_to', $request->assigned_to);
@@ -75,7 +80,20 @@ class LeadController extends Controller
             'needs_followup' => Lead::needsFollowUp()->count(),
         ];
 
-        return view('dashboard.leads.index', compact('leads', 'stats'));
+        // the labels in use, then the assistant's others
+        $tags = Lead::whereNotNull('tags')->pluck('tags')->flatten()->merge(Assistant::tags())->unique()->values();
+
+        return view('dashboard.leads.index', compact('leads', 'stats', 'tags'));
+    }
+
+    /** Adds or removes one label on the lead's page. */
+    public function tags(Request $request, Lead $lead)
+    {
+        $data = $request->validate(['add' => 'nullable|string|max:40', 'remove' => 'nullable|string|max:40']);
+        $tags = array_values(array_diff($lead->tags ?? [], [$data['remove'] ?? null]));
+        $lead->update(['tags' => Assistant::cleanTags([...$tags, $data['add'] ?? null]) ?: null]);
+
+        return redirect(route('dashboard.leads.show', $lead).'#etiquettes');
     }
 
     /**

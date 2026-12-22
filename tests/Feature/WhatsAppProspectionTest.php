@@ -113,9 +113,10 @@ class WhatsAppProspectionTest extends TestCase
         $lead->refresh();
         $this->assertSame(Lead::STATUS_RESPONSE_RECEIVED, $lead->status);
         $this->assertTrue($lead->next_follow_up_date->isToday()); // shows in today's list
-        $this->assertSame(['Reçu : Oui, combien ça coûte ?'], $lead->activities()->pluck('body')->all());
+        // what the owner types on the phone itself goes in the journal too
+        $this->assertSame(['Reçu : Oui, combien ça coûte ?', 'Envoyé par vous : Envoyé depuis le téléphone'], $lead->activities()->orderBy('id')->pluck('body')->all());
         $this->assertSame(['Reçu : Je suis intéressé'], $other->activities()->pluck('body')->all());
-        $this->assertSame(2, Activity::count());
+        $this->assertSame(3, Activity::count());
     }
 
     public function test_a_batch_leaves_spaced_out_and_numbers_without_whatsapp_are_said_at_once(): void

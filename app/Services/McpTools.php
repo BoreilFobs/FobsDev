@@ -112,7 +112,7 @@ class McpTools
             'list_leads' => ['Find leads (businesses to win as clients) by name, contact, e-mail or phone, and/or by status, priority or category.', $obj([
                 'query' => $str, 'status' => $enum(array_keys(Lead::getStatuses())), 'priority' => $enum(array_keys(Lead::getPriorities())),
                 'category' => $enum(array_keys(Lead::getCategories())), 'follow_up_due' => $bool + ['description' => 'Only leads whose follow-up date is today or past'],
-                'limit' => $limit(200),
+                'tag' => $str + ['description' => 'Only leads with this label'], 'limit' => $limit(200),
             ]), fn ($a) => $this->listLeads($a), 'read'],
 
             'list_quotes' => ['List quote requests sent through the website form.', $obj([
@@ -180,6 +180,17 @@ class McpTools
             'send_whatsapp' => ['Send a WhatsApp message to a lead from the owner’s number. It is queued behind any other message, 40 to 90 seconds apart (WhatsApp blocks numbers that write to many strangers at once), then written in the lead’s journal, the lead moves to "Message envoyé" and gets a follow-up 3 days later. Write it in French, short, no emoji, ending with a question; without text the lead’s sector message is used. Replies arrive in the journal by themselves.', $obj([
                 'lead_id' => $int, 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
             ], ['lead_id']), fn ($a) => $this->sendWhatsapp($a), 'add'],
+
+            'update_whatsapp_assistant' => ['Set up the WhatsApp assistant, which carries on conversations in the owner’s name during its hours (Cameroon time) with Facebook ad contacts and leads first written to with the gentle opener, asks the owner on their personal number when it lacks something, and labels leads for follow-up. With lead_id, switch it on or off for that lead only (never for European numbers). Without lead_id, change the general settings; whatsapp_status shows them.', $obj([
+                'lead_id' => $int, 'on' => $bool + ['description' => 'With lead_id: answer this lead or not. Without: automatic answers as a whole'],
+                'ads' => $bool + ['description' => 'Answer new Facebook ad contacts (they become leads either way)'],
+                'opens' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 23, 'description' => 'Hour it starts answering, Cameroon time'],
+                'closes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 24, 'description' => 'Hour it stops, after opens'],
+                'owner_phone' => $str + ['description' => 'The owner’s personal number, where the assistant asks its questions; not the linked one'],
+                'opener' => $strOrNull + ['description' => 'The gentle first message; {entreprise} becomes the lead’s name; null brings back the default'],
+                'notes' => $strOrNull + ['description' => 'Facts and instructions it must know, in French; they come before its own rules. Replaces the existing ones'],
+                'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The labels it may put on leads, replacing the list; empty: it puts none'],
+            ]), fn ($a) => $this->updateWhatsappAssistant($a), 'change'],
 
             'update_whatsapp_template' => ['Change the first WhatsApp message of a sector, used when no text is given. An empty text brings back the default.', $obj([
                 'category' => $enum(array_keys(Prospection::DEFAULTS)), 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
@@ -255,6 +266,7 @@ class McpTools
             'estimated_value' => ['type' => ['number', 'null'], 'minimum' => 0],
             'next_follow_up_date' => $n + ['description' => 'YYYY-MM-DD or null'],
             'notes' => $n + ['description' => 'Private notes (replaces the existing ones)'],
+            'tags' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Follow-up labels, replacing the existing ones; the usual ones are in whatsapp_status → assistant.labels'],
         ];
     }
 
@@ -328,9 +340,9 @@ class McpTools
         $a = $this->check($a, [
             'query' => 'nullable|string|max:255', 'status' => ['nullable', Rule::in(array_keys(Lead::getStatuses()))],
             'priority' => ['nullable', Rule::in(array_keys(Lead::getPriorities()))], 'category' => ['nullable', Rule::in(array_keys(Lead::getCategories()))],
-            'follow_up_due' => 'nullable|boolean', 'limit' => 'nullable|integer|min:1|max:200',
+            'follow_up_due' => 'nullable|boolean', 'tag' => 'nullable|string|max:40', 'limit' => 'nullable|integer|min:1|max:200',
         ]);
-        $q = Lead::query()->latest('updated_at');
+        $q = Lead::query()->latest('updated_at')->when($a['tag'] ?? null, fn ($q, $tag) => $q->whereJsonContains('tags', $tag));
         if (! empty($a['query'])) {
             $term = '%'.$a['query'].'%';
             $q->where(fn ($w) => $w->where('company_name', 'like', $term)->orWhere('contact_person', 'like', $term)->orWhere('contact_email', 'like', $term)->orWhere('contact_phone', 'like', $term));
@@ -555,7 +567,11 @@ class McpTools
             'estimated_value' => 'sometimes|nullable|numeric|min:0',
             'next_follow_up_date' => 'sometimes|nullable|date_format:Y-m-d',
             'notes' => 'sometimes|nullable|string|max:10000',
+            'tags' => 'sometimes|nullable|array|max:30', 'tags.*' => 'string|max:40',
         ]);
+        if (array_key_exists('tags', $data)) {
+            $data['tags'] = Assistant::cleanTags($data['tags'] ?? []) ?: null;
+        }
 
         if ($creating) {
             $data += ['category' => 'other', 'status' => Lead::STATUS_NOT_TOUCHED, 'priority' => 'medium'];
@@ -577,6 +593,9 @@ class McpTools
             'phone' => $status['state'] === 'open' ? 'linked' : ($status['error'] ?? 'not linked: the owner links it on the Prospection WhatsApp page'),
             'queued' => $pending['count'], 'last_queued_leaves_at' => $pending['until']?->toIso8601String(),
             'ai_drafting' => Prospection::aiAvailable(),
+            'assistant' => $this->assistantSettings() + [
+                'answering' => Lead::where('assistant', true)->count(),
+                'waiting_on_owner' => Lead::whereNotNull('assistant_question')->get()->map(fn (Lead $l) => ['lead' => "lead:{$l->id}", 'name' => $l->company_name, 'question' => $l->assistant_question])->values()],
             'sector_messages' => collect(Prospection::DEFAULTS)->keys()->mapWithKeys(fn ($c) => [$c => Prospection::template($c)]),
             'to_contact' => Lead::whereNotNull('contact_phone')->whereIn('status', [Lead::STATUS_NOT_TOUCHED, Lead::STATUS_ANALYZED])->latest()->take(100)->get()
                 ->filter(fn (Lead $l) => WhatsApp::number($l->contact_phone))->map(fn (Lead $l) => $this->lead($l, true))->values(),
@@ -599,6 +618,70 @@ class McpTools
         $at = Prospection::queue([$lead], $a['text'] ?? null);
 
         return ['queued' => true, 'leaves_at' => $at->toIso8601String(), 'lead' => "lead:{$lead->id}"];
+    }
+
+    private function updateWhatsappAssistant(array $a): array
+    {
+        $a = $this->check($a, ['lead_id' => 'nullable|integer|exists:leads,id', 'on' => 'nullable|boolean', 'ads' => 'nullable|boolean',
+            'opens' => 'nullable|integer|min:0|max:23', 'closes' => 'nullable|integer|min:1|max:24', 'owner_phone' => 'nullable|string|max:30',
+            'opener' => 'nullable|string|max:1000', 'notes' => 'nullable|string|max:3000', 'labels' => 'nullable|array|max:30', 'labels.*' => 'string|max:40']);
+        if (! empty($a['lead_id'])) {
+            $lead = Lead::findOrFail($a['lead_id']);
+            if (! array_key_exists('on', $a)) {
+                throw ValidationException::withMessages(['on' => 'Say on true or false for this lead.']);
+            }
+            if ($a['on'] && ! Assistant::allowed($lead->contact_phone)) {
+                throw ValidationException::withMessages(['lead_id' => 'The assistant does not talk to European numbers (the law there says people must be told it is an AI): the owner answers them.']);
+            }
+            $a['on'] ? $lead->update(['assistant' => true, 'assistant_question' => null, 'assistant_question_id' => null]) : Assistant::pause($lead, 'mis en pause depuis l’accès IA.');
+
+            return ['lead' => "lead:{$lead->id}", 'assistant' => (bool) $a['on']];
+        }
+        if (array_key_exists('owner_phone', $a)) {
+            $owner = filled($a['owner_phone']) ? (WhatsApp::number($a['owner_phone']) ?? throw ValidationException::withMessages(['owner_phone' => 'Not a phone number.'])) : null;
+            if ($owner && WhatsApp::samePhone($owner, WhatsApp::status()['number'] ?? null)) {
+                throw ValidationException::withMessages(['owner_phone' => 'That is the linked number: give the owner’s personal one.']);
+            }
+            Setting::put('assistant.owner_phone', $owner);
+        }
+        if (array_key_exists('opener', $a)) {
+            $opener = trim((string) $a['opener']);
+            Setting::put('assistant.opener', $opener === '' || $opener === Assistant::OPENER ? null : $opener);
+        }
+        if (isset($a['opens']) || isset($a['closes'])) {
+            [$opens, $closes] = [$a['opens'] ?? Assistant::hours()[0], $a['closes'] ?? Assistant::hours()[1]];
+            if ($closes <= $opens) {
+                throw ValidationException::withMessages(['closes' => 'The closing hour must come after the opening hour.']);
+            }
+            Setting::put('assistant.opens', $opens == Assistant::OPENS ? null : (string) $opens);
+            Setting::put('assistant.closes', $closes == Assistant::CLOSES ? null : (string) $closes);
+        }
+        if (isset($a['ads'])) {
+            Setting::put('assistant.ads', $a['ads'] ? null : '0');
+        }
+        if (array_key_exists('notes', $a)) {
+            Setting::put('assistant.notes', trim((string) $a['notes']) ?: null);
+        }
+        if (array_key_exists('labels', $a)) {
+            $labels = Assistant::cleanTags($a['labels'] ?? []);
+            Setting::put('assistant.tags', $labels === Assistant::TAGS ? null : implode("\n", $labels));
+        }
+        if (array_key_exists('on', $a)) {
+            if ($a['on'] && (! Assistant::ownerPhone() || ! Prospection::aiAvailable())) {
+                throw ValidationException::withMessages(['on' => 'It needs the owner’s personal number and the Gemini key first.']);
+            }
+            Setting::put('assistant.enabled', $a['on'] ? '1' : null);
+        }
+
+        return $this->assistantSettings();
+    }
+
+    private function assistantSettings(): array
+    {
+        [$opens, $closes] = Assistant::hours();
+
+        return ['on' => Assistant::enabled(), 'answers_ad_contacts' => Assistant::forAds(), 'hours' => "from $opens:00 to $closes:00 Cameroon time",
+            'owner_phone' => Assistant::ownerPhone(), 'opener' => Assistant::opener(), 'notes' => Assistant::notes(), 'labels' => Assistant::tags()];
     }
 
     private function updateWhatsappTemplate(array $a): array
@@ -879,7 +962,7 @@ class McpTools
         return array_filter([
             'id' => $l->id, 'about' => "lead:{$l->id}", 'company' => $l->company_name, 'status' => $l->status, 'status_label' => $l->status_label,
             'priority' => $l->priority, 'contact' => $l->contact_person, 'phone' => $l->contact_phone, 'email' => $l->contact_email,
-            'next_follow_up' => $l->next_follow_up_date?->toDateString(), 'last_contact' => $l->last_contact_date?->toDateString(),
+            'next_follow_up' => $l->next_follow_up_date?->toDateString(), 'last_contact' => $l->last_contact_date?->toDateString(), 'tags' => $l->tags ?: null,
         ] + ($full ? ['category' => $l->category, 'description' => $l->description, 'notes' => $l->notes, 'website' => $l->website_url] : []), fn ($v) => $v !== null && $v !== '');
     }
 

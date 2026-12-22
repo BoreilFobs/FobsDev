@@ -43,12 +43,20 @@ class Lead extends Model
         'last_contact_date',
         'next_follow_up_date',
         'assigned_to',
+        'assistant',
+        'assistant_question',
+        'assistant_question_id',
+        'assistant_asked_at',
+        'tags',
     ];
 
     protected $casts = [
         'estimated_value' => 'decimal:2',
         'last_contact_date' => 'date',
         'next_follow_up_date' => 'date',
+        'assistant' => 'boolean',
+        'assistant_asked_at' => 'datetime',
+        'tags' => 'array',
     ];
 
     public function projects(): HasMany
