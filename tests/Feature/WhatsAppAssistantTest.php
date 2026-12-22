@@ -353,7 +353,9 @@ class WhatsAppAssistantTest extends TestCase
         foreach ([$cold, $ad] as $lead) {
             $prompt = Assistant::prompt($lead);
             $this->assertStringContainsString('Sites vitrines dès 100 000 FCFA', $prompt);
-            $this->assertStringContainsString('consulting.fobs.dev/realisations', $prompt);
+            $this->assertStringContainsString('https://consulting.fobs.dev/realisations/', $prompt);
+            $this->assertStringContainsString('https://consulting.fobs.dev/en/work/', $prompt); // for leads writing in English
+            $this->assertStringContainsString('Let me check.', $prompt);
             $this->assertStringContainsString('assistant virtuel de Boreil', $prompt);
         }
         $this->assertStringContainsString('simple bonjour', Assistant::prompt($cold));
