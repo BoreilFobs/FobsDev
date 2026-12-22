@@ -4,7 +4,7 @@
 @section('page-title', 'Conversations')
 
 @php
-    $states = ['ia' => ['L’IA répond', 'success'], 'attente' => ['Attend votre réponse', 'primary'], 'vous' => ['Vous répondez', 'secondary']];
+    $states = ['ia' => ['L’IA répond', 'success'], 'attente' => ['Question pour vous', 'primary'], 'vous' => ['Vous répondez', 'secondary']];
     $selected = request()->filled('lead');
     // [kind, who, text] for one journal line
     $parse = function (App\Models\Activity $a) {
@@ -123,7 +123,7 @@
                     </div>
 
                     @if($current->assistant_question)
-                        <div class="alert alert-info mx-3 mb-3 py-2"><i class="bi bi-question-circle" aria-hidden="true"></i><p class="m-0">L’IA attend votre réponse : répondez-lui sur votre numéro personnel.</p></div>
+                        <div class="alert alert-info mx-3 mb-3 py-2"><i class="bi bi-question-circle" aria-hidden="true"></i><p class="m-0">L’IA vous a posé une question et continue la conversation en attendant. Répondez à son message sur votre numéro personnel, ou commencez par #{{ $current->id }}.</p></div>
                     @endif
                     </div>
                     <form action="{{ route('dashboard.leads.whatsapp', $current) }}" method="POST" class="card-body border-top d-flex gap-2 align-items-end">

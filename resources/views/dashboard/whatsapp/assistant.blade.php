@@ -127,11 +127,11 @@
                             <li>
                                 <a href="{{ route('dashboard.conversations', ['lead' => $w->id]) }}" class="fw-semibold">{{ $w->company_name }}</a>
                                 <span class="text-muted small">{{ $w->assistant_asked_at?->diffForHumans() }}</span>
-                                <p class="mb-0">{{ $w->assistant_question }}</p>
+                                <p class="mb-0" style="white-space: pre-line">#{{ $w->id }} : {{ $w->assistant_question }}</p>
                             </li>
                         @endforeach
                     </ul>
-                    <p class="form-text card-body pt-0 m-0">Répondez sur votre numéro personnel, à son message.</p>
+                    <p class="form-text card-body pt-0 m-0">Répondez à son message sur votre numéro personnel, ou commencez par le numéro du prospect (#12). En attendant, il continue la conversation.</p>
                 @endif
             </section>
 

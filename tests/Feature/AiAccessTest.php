@@ -57,7 +57,7 @@ class AiAccessTest extends TestCase
             'today', 'tasks_by_project', 'list_tasks', 'list_sprints', 'add_sprint', 'update_sprint', 'list_projects', 'list_leads', 'list_quotes', 'list_messages', 'money_summary', 'list_portfolio', 'get',
             'add_task', 'update_task', 'add_project', 'update_project', 'add_payment', 'log_exchange', 'add_lead', 'update_lead', 'update_quote', 'update_message',
             'add_expense', 'update_expense', 'add_recurring_expense', 'update_recurring_expense', 'set_currency', 'add_portfolio_item', 'update_portfolio_item',
-            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template', 'update_whatsapp_assistant',
+            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template', 'update_whatsapp_assistant', 'answer_whatsapp_assistant',
         ], $names->all());
         $tools = collect($this->rpc('tools/list')->json('result.tools'))->keyBy('name');
         $this->assertTrue($tools['today']['annotations']['readOnlyHint']);
@@ -251,6 +251,14 @@ class AiAccessTest extends TestCase
         Lead::where('company_name', 'Pressing Royal')->sole()->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé : Bonjour', 'happened_at' => now()->subHour()]);
         [, $status] = $this->tool('whatsapp_status');
         $this->assertSame([['Chez Wou', 'assistant'], ['Pressing Royal', 'owner']], collect($status['conversations'])->map(fn ($c) => [$c['name'], $c['answered_by']])->all());
+
+        // answering its question, as the owner does by WhatsApp
+        $wou->update(['assistant_question' => 'Faites-vous les logos ?']);
+        [$error, $answered] = $this->tool('answer_whatsapp_assistant', ['lead_id' => $wou->id, 'text' => 'Non, pas de logos.']);
+        $this->assertFalse($error);
+        $this->assertStringContainsString('Noté dans la conversation de Chez Wou', $answered['result']); // the assistant is off here: noted only
+        $this->assertNull($wou->fresh()->assistant_question);
+        $this->assertSame('Réponse de Boreil : Non, pas de logos.', $wou->activities()->reorder('id', 'desc')->value('body'));
     }
 
     public function test_a_revoked_key_stops_working(): void

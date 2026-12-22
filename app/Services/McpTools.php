@@ -196,6 +196,10 @@ class McpTools
                 'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The labels it may put on leads, replacing the list; empty: it puts none'],
             ]), fn ($a) => $this->updateWhatsappAssistant($a), 'change'],
 
+            'answer_whatsapp_assistant' => ['Answer the WhatsApp assistant’s question about a lead (whatsapp_status → assistant.waiting_on_owner), or give it any information about that lead, as the owner does by WhatsApp with « #id … ». It notes it in the conversation and uses it to write to the lead. « stop » takes the conversation back for the owner.', $obj([
+                'lead_id' => $int, 'text' => $str + ['description' => 'The answer, in French'],
+            ], ['lead_id', 'text']), fn ($a) => $this->answerWhatsappAssistant($a), 'change'],
+
             'update_whatsapp_template' => ['Change the first WhatsApp message of a sector, used when no text is given. An empty text brings back the default.', $obj([
                 'category' => $enum(array_keys(Prospection::DEFAULTS)), 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
             ], ['category', 'text']), fn ($a) => $this->updateWhatsappTemplate($a), 'change'],
@@ -601,7 +605,7 @@ class McpTools
                 'answering' => Lead::where('assistant', true)->count(),
                 'waiting_on_owner' => Lead::whereNotNull('assistant_question')->get()->map(fn (Lead $l) => ['lead' => "lead:{$l->id}", 'name' => $l->company_name, 'question' => $l->assistant_question])->values()],
             'conversations' => Lead::inConversation()->take(30)->get()->map(fn (Lead $l) => ['lead' => "lead:{$l->id}", 'name' => $l->company_name,
-                'answered_by' => $l->assistant_question ? 'assistant, waiting on the owner' : ($l->assistant ? 'assistant' : 'owner'), 'last_message_at' => Carbon::parse($l->last_at)->toIso8601String()]),
+                'answered_by' => $l->assistant_question ? 'assistant, with a question for the owner' : ($l->assistant ? 'assistant' : 'owner'), 'last_message_at' => Carbon::parse($l->last_at)->toIso8601String()]),
             'sector_messages' => collect(Prospection::DEFAULTS)->keys()->mapWithKeys(fn ($c) => [$c => Prospection::template($c)]),
             'to_contact' => Lead::whereNotNull('contact_phone')->whereIn('status', [Lead::STATUS_NOT_TOUCHED, Lead::STATUS_ANALYZED])->latest()->take(100)->get()
                 ->filter(fn (Lead $l) => WhatsApp::number($l->contact_phone))->map(fn (Lead $l) => $this->lead($l, true))->values(),
@@ -703,6 +707,13 @@ class McpTools
         return ['on' => Assistant::enabled(), 'answers_ad_contacts' => Assistant::forAds(), 'answers_other_new_contacts' => Assistant::forOthers(), 'hours' => "from $opens:00 to $closes:00 Cameroon time",
             'follow_ups' => ($f = Assistant::followUps()) ? "{$f[0]} hours after its last unanswered message, then {$f[1]} days later" : 'off',
             'owner_phone' => Assistant::ownerPhone(), 'opener' => Assistant::opener(), 'notes' => Assistant::notes(), 'labels' => Assistant::tags()];
+    }
+
+    private function answerWhatsappAssistant(array $a): array
+    {
+        $a = $this->check($a, ['lead_id' => 'required|integer|exists:leads,id', 'text' => 'required|string|max:2000']);
+
+        return ['lead' => "lead:{$a['lead_id']}", 'result' => Assistant::answer(Lead::findOrFail($a['lead_id']), trim($a['text']))];
     }
 
     private function updateWhatsappTemplate(array $a): array

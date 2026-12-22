@@ -72,6 +72,8 @@ class Assistant
 
     public const FOLLOW_UP = 'Relance de l’assistant : ';
 
+    public const AFTER_OWNER = 'Boreil vient de te répondre (dernière ligne « Boreil t’a répondu ») : sers-toi de sa réponse maintenant pour répondre au prospect sur ce point, avec tes mots et en disant « je » (« Oui, je peux… », en anglais « Yes, I can… »), puis poursuis la conversation. Si elle ne suffit pas, choisis demander.';
+
     public const FOLLOW_UP_HOURS = [2, 3, 4, 6, 8];
 
     public const FOLLOW_UP_DAYS = [2, 3, 4];
@@ -159,17 +161,17 @@ class Assistant
     /** After a lead's message: answer in a minute or two, as a person would, once they have stopped typing. */
     public static function schedule(Lead $lead, Activity $received): void
     {
-        if (self::enabled() && $lead->assistant && ! $lead->assistant_question) {
+        if (self::enabled() && $lead->assistant) { // also while a question waits on the owner: it carries on with the rest
             AssistantReply::dispatch($lead->id, $received->id)->delay(self::slot(now()->addSeconds(random_int(40, 100))));
         }
     }
 
     /** Reads the conversation, asks the AI what to do, and does it. */
-    public static function reply(Lead $lead): void
+    public static function reply(Lead $lead, string $now = ''): void
     {
         WhatsApp::presence(true); // as a person picking up the phone: online, the messages read, then typing
         WhatsApp::read(Cache::pull("whatsapp.unread.{$lead->id}", []));
-        $decision = self::decide($lead);
+        $decision = self::decide($lead, null, $now);
         $last = null;
         foreach ($decision['messages'] as $text) {
             WhatsApp::send($lead->contact_phone, $text, min(12000, max(2500, mb_strlen($text) * 50)));
@@ -286,12 +288,13 @@ class Assistant
             ."- Tu es Boreil : ne parle jamais de lui à la troisième personne au prospect, sauf pour dire que tu es son assistant quand on te le demande.\n"
             ."- Ne te présente pas deux fois et ne renvoie pas un lien déjà envoyé.\n"
             ."- On te demande un prix : donne le prix de départ qui correspond (une commande en ligne, c’est une boutique), sans dire ce qu’il comprend, et propose-lui un devis précis. Pour un prix exact, une remise ou une négociation, choisis passer_la_main.\n"
-            ."- N’invente rien : aucun autre prix, délai, remise, client, référence, fonctionnalité promise ni date de rendez-vous. S’il te manque une information pour répondre, écris au prospect que tu vérifies et reviens vers lui, et choisis demander, avec la question précise pour Boreil.\n"
+            ."- N’invente rien : aucun autre prix, délai, remise, client, référence, fonctionnalité promise ni date de rendez-vous. S’il te manque une information pour répondre, écris au prospect que tu vérifies ce point et reviens vers lui, et choisis demander, avec la question précise pour Boreil ; dans le même message, tu peux poursuivre avec ta question suivante. Quand Boreil t’a répondu, sers-toi de sa réponse pour répondre au prospect, avec tes mots.\n"
             ."- Message vocal, photo ou document ([message vocal], [photo], [document]…) : tu ne peux pas les voir. Choisis demander en demandant à Boreil ce qu’il contient ; au prospect, rien ou un court « Je regarde ça. » (en anglais « Let me check. »).\n"
             ."- On te demande si tu es un robot, une IA ou un assistant : dis-lui la vérité dans un message, par exemple « Je suis l’assistant virtuel de Boreil. Il va prendre le relais. » Ne prétends jamais être humain. Puis choisis passer_la_main.\n"
             ."- Il veut un appel, un rendez-vous, ou il est prêt à commander : choisis passer_la_main.\n"
             ."- Quand tu choisis passer_la_main, écris-lui un message court qui annonce la suite (tu reviens vers lui), sauf si son message est hors sujet, agressif ou incompréhensible : alors n’écris rien.\n"
             ."- Il n’est pas intéressé ou demande d’arrêter : remercie-le en une phrase et choisis terminer.\n"
+            .($lead->assistant_question ? "\nTU ATTENDS LA RÉPONSE DE BOREIL À\n{$lead->assistant_question}\nEn attendant, continue la conversation sur le reste. Si le prospect revient sur ce point, dis-lui que tu vérifies encore et reviens vers lui, sans rien inventer, et choisis repondre : Boreil a déjà ta question.\n" : '')
             .($tags ? "\nÉTIQUETTES, pour son suivi\n- Déjà posées : ".($lead->tags ? implode(', ', $lead->tags) : 'aucune')."\n- Ajoute seulement celles que le prospect a dites ou montrées lui-même, jamais une supposition ni une simple demande d’information, parmi : ".implode(', ', $tags).". Aucune si rien de nouveau.\n" : '')
             ."\nLA CONVERSATION, la plus ancienne en premier\n".($lines ?: '(rien encore)')."\n"
             .($now !== '' ? "\nMAINTENANT\n$now\n" : '')
@@ -306,13 +309,17 @@ class Assistant
 
             return;
         }
-        $id = self::tellOwner("Question sur {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$question\n\nRépondez à ce message, je transmets. Répondez « stop » pour reprendre la conversation vous-même.");
+        if (str_contains((string) $lead->assistant_question, $question)) {
+            return; // already asked
+        }
+        $id = self::tellOwner("Question sur {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$question\n\nRépondez à ce message, ou commencez par #{$lead->id} : je m’en sers pour lui répondre. En attendant, je continue la conversation. « #{$lead->id} stop » pour la reprendre vous-même.");
         if (! $id) {
             self::pause($lead, 'ma question n’a pas pu partir sur votre numéro personnel : '.$question);
 
             return;
         }
-        $lead->update(['assistant_question' => $question, 'assistant_question_id' => $id, 'assistant_asked_at' => now()]);
+        Cache::put("assistant.asked.$id", $lead->id, now()->addDays(30)); // a reply to any of its questions finds the lead
+        $lead->update(['assistant_question' => trim($lead->assistant_question."\n".$question), 'assistant_question_id' => $id, 'assistant_asked_at' => now()]);
         $lead->activities()->create(['type' => 'note', 'body' => 'Question à Boreil : '.$question, 'happened_at' => now()]);
     }
 
@@ -360,27 +367,40 @@ class Assistant
         }
         $quoted = collect([$data['contextInfo'] ?? null])->merge(array_values((array) ($data['message'] ?? [])))
             ->map(fn ($part) => is_array($part) ? ($part['stanzaId'] ?? $part['contextInfo']['stanzaId'] ?? null) : null)->filter()->first();
-        $waiting = Lead::whereNotNull('assistant_question');
-        $lead = ($quoted ? (clone $waiting)->where('assistant_question_id', $quoted)->first() : null)
-            ?? (preg_match('/^#(\d+)\b/', $text, $m) ? (clone $waiting)->find($m[1]) : null)
-            ?? (clone $waiting)->latest('assistant_asked_at')->first();
+        // the lead: the question he replied to, else the #number he starts with (any lead), else the latest question
+        $id = $quoted ? (Cache::get("assistant.asked.$quoted") ?? Lead::where('assistant_question_id', $quoted)->value('id')) : null;
+        $id ??= preg_match('/^#(\d+)\b/', $text, $m) ? (int) $m[1] : null;
+        $lead = $id ? Lead::find($id) : Lead::whereNotNull('assistant_question')->latest('assistant_asked_at')->first();
         if (! $lead) {
-            self::tellOwner('Aucune question en attente : rien à transmettre.');
+            self::tellOwner($id ? "Je ne trouve pas le prospect #$id." : 'Aucune question en attente. Pour me donner une information sur un prospect, commencez par son numéro, par exemple « #12 … ».', false);
 
             return true;
         }
         $text = trim((string) preg_replace('/^#\d+\s*/', '', $text));
+        if ($text !== '') {
+            self::tellOwner(self::answer($lead, $text), false);
+        }
+
+        return true;
+    }
+
+    /** The owner's answer, or any information about a lead: noted in its conversation, then the assistant uses it to answer. Returns what to tell the owner. */
+    public static function answer(Lead $lead, string $text): string
+    {
         $lead->activities()->create(['type' => 'note', 'body' => 'Réponse de Boreil : '.$text, 'happened_at' => now()]);
         if (mb_strtolower($text) === 'stop') {
             self::pause($lead, 'vous reprenez la conversation.');
 
-            return true;
+            return "D’accord, je ne réponds plus à {$lead->company_name} (#{$lead->id}).";
         }
         $lead->update(['assistant_question' => null, 'assistant_question_id' => null]);
-        $last = $lead->activities()->where('type', 'whatsapp')->where('body', 'like', 'Reçu : %')->max('id') ?? 0;
-        AssistantReply::dispatch($lead->id, $last)->delay(self::slot(now()->addSeconds(random_int(20, 60))));
+        if (! self::enabled() || ! $lead->assistant) {
+            return "Noté dans la conversation de {$lead->company_name} (#{$lead->id}). Je ne lui réponds pas en ce moment : rallumez-moi pour lui sur la page Conversations si vous voulez que je m’en serve.";
+        }
+        $last = (int) $lead->activities()->where('type', 'whatsapp')->where('body', 'like', 'Reçu : %')->max('id');
+        AssistantReply::dispatch($lead->id, $last, true)->delay(self::slot(now()->addSeconds(random_int(20, 60))));
 
-        return true;
+        return "Merci, je m’en sers pour répondre à {$lead->company_name} (#{$lead->id}).";
     }
 
     /**
@@ -420,10 +440,10 @@ class Assistant
     }
 
     /** Writes to the owner's personal number (and their phone's notifications); returns the WhatsApp message id. */
-    public static function tellOwner(string $text): ?string
+    public static function tellOwner(string $text, bool $push = true): ?string
     {
         try {
-            app(FirebaseService::class)->sendToAllAdmins('Assistant WhatsApp', Str::limit($text, 140), ['url' => route('dashboard.whatsapp')]);
+            $push && app(FirebaseService::class)->sendToAllAdmins('Assistant WhatsApp', Str::limit($text, 140), ['url' => route('dashboard.whatsapp')]);
         } catch (Throwable) {
             // no push key on this machine
         }

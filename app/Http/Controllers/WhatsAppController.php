@@ -138,7 +138,7 @@ class WhatsAppController extends Controller
     {
         return view('dashboard.whatsapp.assistant', [
             'waiting' => Lead::whereNotNull('assistant_question')->latest('assistant_asked_at')->get(),
-            'answering' => Lead::where('assistant', true)->whereNull('assistant_question')->latest('updated_at')->get(),
+            'answering' => Lead::where('assistant', true)->latest('updated_at')->get(), // a question waiting on the owner does not stop it
         ]);
     }
 

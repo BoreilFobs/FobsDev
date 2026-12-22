@@ -96,9 +96,9 @@
                     <div class="card-header"><h5><i class="bi bi-robot" aria-hidden="true"></i>Assistant WhatsApp</h5></div>
                     <div class="card-body d-grid gap-2">
                         @if($lead->assistant_question)
-                            <p class="mb-0"><span class="badge bg-primary">Attend votre réponse</span></p>
-                            <p class="mb-0">{{ $lead->assistant_question }}</p>
-                            <p class="form-text m-0">Répondez à son message sur votre numéro personnel.</p>
+                            <p class="mb-0"><span class="badge bg-primary">Question pour vous</span></p>
+                            <p class="mb-0" style="white-space: pre-line">{{ $lead->assistant_question }}</p>
+                            <p class="form-text m-0">Il continue la conversation en attendant. Répondez à son message sur votre numéro personnel, ou commencez par #{{ $lead->id }}.</p>
                         @elseif($lead->assistant)
                             <p class="mb-0"><span class="badge bg-success">Il répond à ce prospect</span>@unless(App\Services\Assistant::enabled()) <span class="text-muted">quand vous l’activerez</span>@endunless</p>
                         @else

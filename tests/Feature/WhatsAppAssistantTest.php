@@ -150,9 +150,9 @@ class WhatsAppAssistantTest extends TestCase
         $this->lead(['company_name' => 'Sans message', 'contact_phone' => '677000013']);
 
         $this->get(route('dashboard.conversations'))->assertOk()
-            ->assertSeeInOrder(['Hôtel Sawa', 'Attend votre réponse', 'Le Bon Goût', 'L’IA répond'])
+            ->assertSeeInOrder(['Hôtel Sawa', 'Question pour vous', 'Le Bon Goût', 'L’IA répond'])
             ->assertDontSee('Sans message')
-            ->assertSee('Vous faites l’anglais ?')->assertSee('L’IA attend votre réponse'); // the latest thread opens on a wide screen
+            ->assertSee('Vous faites l’anglais ?')->assertSee('L’IA vous a posé une question'); // the latest thread opens on a wide screen
         $this->get(route('dashboard.conversations', ['lead' => $ai->id]))->assertOk()
             ->assertSeeInOrder(['Bonjour, c’est combien un site ?', 'Un site vitrine commence à 100 000 FCFA.', 'IA, ', 'Étiquettes ajoutées : Site vitrine'])
             ->assertDontSee('Appel prévu jeudi'); // only what belongs to the conversation
@@ -261,31 +261,64 @@ class WhatsAppAssistantTest extends TestCase
         $this->assertSame([], $this->sentTo('237677000011'));
     }
 
-    public function test_a_doubt_goes_to_the_owner_and_the_answer_comes_back_to_the_lead(): void
+    public function test_a_doubt_goes_to_the_owner_and_the_conversation_goes_on_until_the_answer_comes(): void
     {
         $lead = $this->lead();
         $this->fake(
-            ['action' => 'demander', 'messages' => ['Je vérifie et je reviens vers vous.'], 'question' => 'Faites-vous les applications iPhone ?', 'resume' => 'Restaurant qui veut une application'],
+            ['action' => 'demander', 'messages' => ['Je vérifie pour l’application et je reviens vers vous. Pour quand vous la faut-il ?'], 'question' => 'Faites-vous les applications iPhone ?', 'resume' => 'Restaurant qui veut une application'],
+            ['action' => 'repondre', 'messages' => ['Très bien. Avez-vous déjà votre logo ?']],
+            ['action' => 'demander', 'messages' => ['Je vérifie et je reviens vers vous.'], 'question' => 'Quel prix pour la livraison à domicile ?'],
             ['action' => 'repondre', 'messages' => ['Oui, je fais aussi les applications iPhone.']],
+            ['action' => 'repondre', 'messages' => ['La livraison est comprise dans la boutique.']],
         );
         $this->webhook('237677000011', 'Vous faites aussi les applications iPhone ?');
 
         $lead->refresh();
         $this->assertSame('Faites-vous les applications iPhone ?', $lead->assistant_question);
         $this->assertSame('A2', $lead->assistant_question_id); // A1 went to the lead
-        $this->assertSame(['Je vérifie et je reviens vers vous.'], $this->sentTo('237677000011'));
         $this->assertStringContainsString("Question sur Le Bon Goût (#{$lead->id})", $this->sentTo(self::OWNER)[0]);
-        $this->assertStringContainsString('Faites-vous les applications iPhone ?', $this->sentTo(self::OWNER)[0]);
+        $this->assertStringContainsString("ou commencez par #{$lead->id}", $this->sentTo(self::OWNER)[0]);
 
-        // the owner replies to that message from their personal number
-        $this->webhook(self::OWNER, '', ['message' => ['conversation' => null, 'extendedTextMessage' => ['text' => 'Oui, Android et iPhone', 'contextInfo' => ['stanzaId' => 'A2']]]]);
+        // the lead writes again: it answers, with the question still waiting
+        $this->webhook('237677000011', 'Pour le mois prochain');
+        $this->assertSame('Très bien. Avez-vous déjà votre logo ?', last($this->sentTo('237677000011')));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], "TU ATTENDS LA RÉPONSE DE BOREIL À\nFaites-vous les applications iPhone ?"));
 
-        $lead->refresh();
-        $this->assertNull($lead->assistant_question);
-        $this->assertTrue($lead->assistant);
-        $this->assertSame(['Je vérifie et je reviens vers vous.', 'Oui, je fais aussi les applications iPhone.'], $this->sentTo('237677000011'));
+        // a second doubt adds up
+        $this->webhook('237677000011', 'Et la livraison à domicile, combien ?');
+        $this->assertSame("Faites-vous les applications iPhone ?\nQuel prix pour la livraison à domicile ?", $lead->fresh()->assistant_question);
+
+        // the owner answers the first question by its number, without quoting: thanked, and the lead gets the answer
+        $this->webhook(self::OWNER, "#{$lead->id} Oui, Android et iPhone");
+        $this->assertSame("Merci, je m’en sers pour répondre à Le Bon Goût (#{$lead->id}).", last($this->sentTo(self::OWNER)));
+        $this->assertSame('Oui, je fais aussi les applications iPhone.', last($this->sentTo('237677000011')));
         $this->assertContains('Réponse de Boreil : Oui, Android et iPhone', $lead->activities()->pluck('body')->all());
-        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'Boreil t’a répondu, sers-t’en) : Oui, Android et iPhone'));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'Boreil t’a répondu, sers-t’en) : Oui, Android et iPhone')
+            && str_contains($r['contents'][0]['parts'][0]['text'], 'Boreil vient de te répondre'));
+
+        // then quotes the older question message: it still finds the lead
+        $this->webhook(self::OWNER, '', ['message' => ['conversation' => null, 'extendedTextMessage' => ['text' => 'Livraison comprise', 'contextInfo' => ['stanzaId' => 'A2']]]]);
+        $this->assertSame('La livraison est comprise dans la boutique.', last($this->sentTo('237677000011')));
+        $this->assertNull($lead->fresh()->assistant_question);
+        $this->assertTrue($lead->fresh()->assistant);
+    }
+
+    public function test_the_owner_can_inform_the_assistant_about_any_lead_by_its_number(): void
+    {
+        $lead = $this->lead();
+        $paused = $this->lead(['company_name' => 'Chez Wou', 'contact_phone' => '677000033', 'assistant' => false]);
+        $this->fake(['action' => 'repondre', 'messages' => ['Bonne nouvelle : je peux vous livrer le site avant le 15.']]);
+
+        $this->webhook(self::OWNER, "#{$lead->id} Je peux livrer avant le 15, dis-le-lui");
+        $this->assertSame(['Bonne nouvelle : je peux vous livrer le site avant le 15.'], $this->sentTo('237677000011'));
+
+        $this->webhook(self::OWNER, "#{$paused->id} Il paie en deux fois");
+        $this->assertStringContainsString('Noté dans la conversation de Chez Wou', last($this->sentTo(self::OWNER)));
+        $this->assertSame([], $this->sentTo('237677000033'));
+        $this->assertSame('Réponse de Boreil : Il paie en deux fois', $paused->activities()->reorder('id', 'desc')->value('body'));
+
+        $this->webhook(self::OWNER, '#9999 Bonjour');
+        $this->assertSame('Je ne trouve pas le prospect #9999.', last($this->sentTo(self::OWNER)));
     }
 
     public function test_the_owner_can_take_the_conversation_back(): void
