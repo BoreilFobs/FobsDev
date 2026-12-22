@@ -34,7 +34,8 @@ class WhatsAppProspectionTest extends TestCase
 
     private function phone(string $state = 'open', array $more = []): void
     {
-        Http::fake($more + ['evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => $state, 'ownerJid' => '237690000000@s.whatsapp.net']])]);
+        Http::fake($more + ['evo.test/instance/connectionState/*' => Http::response(['instance' => ['state' => $state]]),
+            'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => $state, 'ownerJid' => '237690000000@s.whatsapp.net']])]);
     }
 
     public function test_numbers_are_read_the_cameroon_way(): void
@@ -222,6 +223,7 @@ class WhatsAppProspectionTest extends TestCase
     public function test_linking_the_first_time_creates_the_line_and_shows_a_qr_code(): void
     {
         Http::fake([
+            'evo.test/instance/connectionState/*' => Http::response(['status' => 404], 404),
             'evo.test/instance/fetchInstances*' => Http::response(['status' => 404], 404),
             'evo.test/instance/create' => Http::response(['qrcode' => ['base64' => 'data:image/png;base64,QUJD', 'pairingCode' => null]], 201),
         ]);
@@ -233,6 +235,7 @@ class WhatsAppProspectionTest extends TestCase
     public function test_linking_from_the_same_phone_gives_a_code_to_type(): void
     {
         Http::fake([
+            'evo.test/instance/connectionState/*' => Http::response(['instance' => ['state' => 'close']]),
             'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'close']]),
             'evo.test/webhook/set/*' => Http::response([], 201),
             'evo.test/instance/connect/*' => Http::response(['pairingCode' => 'WZYEH1YY', 'code' => 'x', 'base64' => 'data:image/png;base64,QUJD']),

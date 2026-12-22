@@ -71,6 +71,7 @@ class AiAccessTest extends TestCase
         \Illuminate\Support\Facades\Queue::fake();
         config(['services.evolution' => ['url' => 'https://evo.test', 'key' => 'k', 'instance' => 'FobsDev']]);
         \Illuminate\Support\Facades\Http::fake([
+            'evo.test/instance/connectionState/*' => \Illuminate\Support\Facades\Http::response(['instance' => ['state' => 'open']]),
             'evo.test/instance/fetchInstances*' => \Illuminate\Support\Facades\Http::response([['connectionStatus' => 'open']]),
             'evo.test/chat/whatsappNumbers/*' => fn ($r) => \Illuminate\Support\Facades\Http::response(collect($r['numbers'])->map(fn ($n) => ['exists' => ! str_ends_with($n, '000009'), 'number' => $n])->all()),
         ]);

@@ -20,6 +20,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // the admin's settings, read in one query per request or queued job
+        $this->app->scoped('settings', fn () => \App\Models\Setting::pluck('value', 'key')->all());
         //
     }
 

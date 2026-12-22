@@ -29,7 +29,8 @@ class WhatsApp
 
     /**
      * ['state' => open|connecting|close|missing|error, 'number' => linked number, 'name' => WhatsApp name, 'error' => why].
-     * Cached a few seconds: the lead page asks for it on every visit.
+     * Cached a few seconds: every admin page asks for it. The state is a light call; which phone is linked is the
+     * heavier one (0.2 to 0.4 s), so it is kept until the phone is unlinked, or for 10 minutes.
      */
     public static function status(bool $fresh = false): array
     {
@@ -42,7 +43,7 @@ class WhatsApp
 
         return Cache::remember('whatsapp.status', 15, function () {
             try {
-                $res = self::api(5)->get('/instance/fetchInstances', ['instanceName' => self::instance()]);
+                $res = self::api(5)->get('/instance/connectionState/'.self::instance());
             } catch (ConnectionException) {
                 return ['state' => 'error', 'error' => 'Le serveur WhatsApp (Evolution API) ne répond pas : rien ne peut partir pour l’instant. Réessayez dans quelques minutes.'];
             }
@@ -52,9 +53,22 @@ class WhatsApp
             if (! $res->successful()) {
                 return ['state' => 'error', 'error' => self::reason($res)];
             }
-            $i = $res->json('0') ?? [];
+            $state = $res->json('instance.state') ?? 'close';
+            if ($state !== 'open') {
+                Cache::forget('whatsapp.linked'); // the next link may be another phone
 
-            return ['state' => $i['connectionStatus'] ?? 'close', 'number' => strstr((string) ($i['ownerJid'] ?? ''), '@', true) ?: null, 'name' => $i['profileName'] ?? null];
+                return ['state' => $state];
+            }
+            $linked = Cache::get('whatsapp.linked');
+            if (! $linked) {
+                $i = rescue(fn () => self::api(5)->get('/instance/fetchInstances', ['instanceName' => self::instance()])->json('0'), null, false) ?? [];
+                $linked = ['number' => strstr((string) ($i['ownerJid'] ?? ''), '@', true) ?: null, 'name' => $i['profileName'] ?? null];
+                if ($linked['number']) {
+                    Cache::put('whatsapp.linked', $linked, 600);
+                }
+            }
+
+            return ['state' => $state] + $linked;
         });
     }
 
@@ -76,6 +90,7 @@ class WhatsApp
             $qr = $res->json() ?? [];
         }
         Cache::forget('whatsapp.status');
+        Cache::forget('whatsapp.linked');
         if (! $res->successful()) {
             throw new RuntimeException(self::reason($res));
         }
@@ -87,6 +102,7 @@ class WhatsApp
     {
         self::api()->delete('/instance/logout/'.self::instance());
         Cache::forget('whatsapp.status');
+        Cache::forget('whatsapp.linked');
     }
 
     /** Words every "no account" error contains, so the pages can pick those out. */

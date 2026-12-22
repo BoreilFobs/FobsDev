@@ -49,6 +49,7 @@ class WhatsAppAssistantTest extends TestCase
             $sent->push(['key' => ['id' => "A$n"]], 201);
         }
         Http::fake([
+            'evo.test/instance/connectionState/*' => Http::response(['instance' => ['state' => 'open']]),
             'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
             'evo.test/chat/whatsappNumbers/*' => fn (Request $r) => Http::response(collect($r['numbers'])->map(fn ($n) => ['exists' => true, 'jid' => "$n@s.whatsapp.net", 'number' => $n])->all()),
             'evo.test/message/sendText/*' => $sent,
@@ -215,6 +216,7 @@ class WhatsAppAssistantTest extends TestCase
     {
         $lead = $this->lead();
         Http::fake([
+            'evo.test/instance/connectionState/*' => Http::response(['instance' => ['state' => 'open']]),
             'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
             'evo.test/message/sendText/*' => Http::response(['key' => ['id' => 'A1']], 201),
             'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota']], 429),
