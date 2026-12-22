@@ -97,6 +97,7 @@ class WhatsAppAssistantTest extends TestCase
         $this->assertSame('Mireille', $lead->company_name);
         $this->assertSame('+237 655 12 34 56', $lead->contact_phone);
         $this->assertSame(Prospection::FROM_AD.' « Votre site web pro — Devis gratuit ».', $lead->description);
+        $this->assertSame(['Publicité Facebook'], $lead->tags);
         $this->assertSame(Lead::STATUS_RESPONSE_RECEIVED, $lead->status);
         $this->assertTrue($lead->assistant);
         $this->assertSame(['Reçu : Bonjour ! Puis-je obtenir plus d’informations à ce sujet ?', 'Envoyé par l’assistant : Bonjour Mireille, merci pour votre message. Quelle est votre activité ?'],
@@ -109,33 +110,67 @@ class WhatsAppAssistantTest extends TestCase
         $giulia = Lead::where('company_name', 'Giulia')->sole();
         $this->assertFalse($giulia->assistant);
         $this->assertSame(['Reçu : Buongiorno'], $giulia->activities()->pluck('body')->all());
-
-        // someone the owner already writes to from this number stays private
-        $this->webhook(self::FRIEND, 'Salut frère');
-        $this->assertSame(2, Lead::count());
     }
 
     public function test_someone_new_who_writes_on_their_own_becomes_a_lead_and_gets_an_answer(): void
     {
-        $this->fake(['action' => 'repondre', 'messages' => ['Bonjour Paul, merci pour votre message. Je suis Boreil, développeur web. Que puis-je faire pour vous ?']]);
+        $this->fake(
+            ['action' => 'repondre', 'messages' => ['Bonjour Paul, merci pour votre message. Je suis Boreil, développeur web. Que puis-je faire pour vous ?']],
+            ['action' => 'repondre', 'messages' => ['Oui, avec plaisir. Que puis-je faire pour vous ?']],
+        );
 
         // found the number on the site: no ad, never written to
         $this->webhook('237655123456', 'Bonjour', ['pushName' => 'Paul', 'contextInfo' => ['entryPointConversionSource' => 'phone_number_hyperlink']]);
         $lead = Lead::sole();
-        $this->assertSame(Prospection::FROM_CHAT.'.', $lead->description);
+        $this->assertSame(Prospection::FROM_CHAT.' (par votre numéro, touché sur une page).', $lead->description);
+        $this->assertSame(['Contact WhatsApp'], $lead->tags);
         $this->assertTrue($lead->assistant);
         $this->assertSame(['Bonjour Paul, merci pour votre message. Je suis Boreil, développeur web. Que puis-je faire pour vous ?'], $this->sentTo('237655123456'));
         Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'écrit de lui-même'));
 
-        // a group, and a friend, stay private
+        // a group stays private
         $this->postJson(route('whatsapp.webhook', WhatsApp::webhookToken()), ['event' => 'messages.upsert', 'data' => ['key' => ['remoteJid' => '120363000000000001@g.us', 'participant' => '237655777777@s.whatsapp.net', 'fromMe' => false, 'id' => uniqid()], 'message' => ['conversation' => 'Bonjour le groupe'], 'messageTimestamp' => now()->timestamp]])->assertNoContent();
-        $this->webhook(self::FRIEND, 'On se voit ce soir ?');
         $this->assertSame(1, Lead::count());
 
-        // with the switch off they become leads only when they come from the ad
+        // someone the number already wrote to is a lead too, sorted apart, and answered without a cold introduction
+        $this->webhook(self::FRIEND, 'Bonsoir, tu peux m’aider ?');
+        $known = Lead::latest('id')->first();
+        $this->assertSame(Prospection::FROM_KNOWN.'.', $known->description);
+        $this->assertSame(['Déjà en contact'], $known->tags);
+        $this->assertSame(['Oui, avec plaisir. Que puis-je faire pour vous ?'], $this->sentTo(self::FRIEND));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'vous aviez déjà échangé avant'));
+
+        // with the switch off they still become leads, for the owner to answer
         Setting::put('assistant.others', '0');
         $this->webhook('237655222222', 'Bonjour');
-        $this->assertSame(1, Lead::count());
+        $this->assertSame(3, Lead::count());
+        $this->assertFalse(Lead::latest('id')->first()->assistant);
+        $this->assertSame([], $this->sentTo('237655222222'));
+    }
+
+    public function test_every_message_is_read_and_older_leads_are_answered_unless_the_owner_stopped_it(): void
+    {
+        $this->fake(['action' => 'repondre', 'messages' => ['Bonjour, merci pour votre retour. Quelle est votre activité ?']]);
+        $older = $this->lead(['assistant' => false]); // contacted before the assistant existed
+        $stopped = $this->lead(['company_name' => 'Chez Wou', 'contact_phone' => '677000022', 'assistant' => false]);
+        Assistant::pause($stopped, 'vous l’avez mis en pause.');
+
+        $this->webhook('237677000011', 'Oui je suis intéressé');
+        $this->assertTrue($older->refresh()->assistant);
+        $this->assertSame(['Bonjour, merci pour votre retour. Quelle est votre activité ?'], $this->sentTo('237677000011'));
+
+        $this->webhook('237677000022', 'Bonjour');
+        $this->assertFalse($stopped->refresh()->assistant);
+        $this->assertSame([], $this->sentTo('237677000022'));
+
+        // a view-once photo, a button answer and an unknown kind of message all count; a reaction does not
+        $post = fn (array $message) => $this->postJson(route('whatsapp.webhook', WhatsApp::webhookToken()), ['event' => 'messages.upsert', 'data' => ['key' => ['remoteJid' => '237677000022@s.whatsapp.net', 'fromMe' => false, 'id' => uniqid()], 'message' => $message, 'messageTimestamp' => now()->timestamp]])->assertNoContent();
+        $post(['viewOnceMessageV2' => ['message' => ['imageMessage' => ['mimetype' => 'image/jpeg']]]]);
+        $post(['buttonsResponseMessage' => ['selectedDisplayText' => 'Je veux un devis']]);
+        $post(['eventMessage' => ['name' => 'Rendez-vous'], 'messageContextInfo' => []]);
+        $post(['reactionMessage' => ['text' => '👍']]);
+        $this->assertSame(['Reçu : Bonjour', 'Reçu : [photo]', 'Reçu : Je veux un devis', 'Reçu : [message]'],
+            $stopped->activities()->where('type', 'whatsapp')->orderBy('id')->pluck('body')->all());
     }
 
     public function test_the_conversations_page_shows_each_thread_and_who_answers(): void
@@ -448,6 +483,49 @@ class WhatsAppAssistantTest extends TestCase
         $this->assertStringStartsWith("Je n’ai pas pu répondre à Le Bon Goût (#{$lead->id})", $this->sentTo(self::OWNER)[0]);
     }
 
+    public function test_a_new_lead_gets_a_conversation_opened_by_the_assistant_who_sells_and_follows_up(): void
+    {
+        Setting::put('assistant.followups', null);
+        $this->fake(['action' => 'repondre', 'messages' => ['Je crée des sites pour les hôtels : vos clients réservent en direct, sans commission. Comment recevez-vous vos réservations aujourd’hui ?']]);
+        Queue::fake([SendProspectionMessage::class, AssistantFollowUp::class]);
+
+        // "Créer et lancer la discussion avec l'IA"
+        $this->get(route('dashboard.leads.create'))->assertSee('Créer et lancer la discussion avec l’IA');
+        $this->post(route('dashboard.leads.store'), ['company_name' => 'Hôtel Akwa', 'category' => 'hotel', 'description' => 'Hôtel à Douala', 'status' => Lead::STATUS_NOT_TOUCHED, 'contact_phone' => '677000033', 'start' => 1])
+            ->assertRedirect(route('dashboard.leads.show', $lead = Lead::sole()))->assertSessionHas('success');
+        $this->assertTrue($lead->refresh()->assistant);
+        $job = Queue::pushed(SendProspectionMessage::class)->sole();
+        $this->assertSame([$lead->id, Assistant::opener()], [$job->leadId, $job->text]);
+
+        // the same button on the page of a lead nobody has written to
+        $quiet = $this->lead(['assistant' => false, 'status' => Lead::STATUS_NOT_TOUCHED]);
+        $this->get(route('dashboard.leads.show', $quiet))->assertSee('Lancer la discussion avec l’IA');
+        $this->from(route('dashboard.leads.show', $quiet))->post(route('dashboard.whatsapp.batch'), ['lead_ids' => [$quiet->id], 'mode' => 'conversation'])
+            ->assertRedirect(route('dashboard.leads.show', $quiet));
+        $this->assertTrue($quiet->refresh()->assistant);
+
+        // the first message leaves; nobody answers: it follows up with why it writes, for an hotel
+        $job->handle();
+        $this->assertSame(['Bonjour', 'J’espère que vous allez bien.'], $this->sentTo('237677000033')); // two messages
+        $this->get(route('dashboard.leads.show', $lead))->assertDontSee('Lancer la discussion avec l’IA');
+        $followUp = Queue::pushed(AssistantFollowUp::class)->sole();
+        $this->assertSame([$lead->id, 1], [$followUp->leadId, $followUp->step]);
+        $this->travelTo($followUp->delay);
+        $followUp->handle();
+        $this->assertSame('Je crée des sites pour les hôtels : vos clients réservent en direct, sans commission. Comment recevez-vous vos réservations aujourd’hui ?', last($this->sentTo('237677000033')));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage')
+            && str_contains($prompt = $r['contents'][0]['parts'][0]['text'], 'Il n’a pas répondu à ton premier message')
+            && str_contains($prompt, 'arguments de son secteur') && str_contains($prompt, 'Hôtel : les réservations en direct')
+            && str_contains($prompt, 'pose d’abord les questions du devis. Ensuite, comprends son projet'));
+
+        // and from the AI access
+        $mcp = $this->lead(['company_name' => 'Salon Belle', 'contact_phone' => '677000044', 'assistant' => false]);
+        Queue::fake([SendProspectionMessage::class]);
+        $this->assertSame(Assistant::opener(), app(\App\Services\McpTools::class)->all()['start_whatsapp_conversation'][2](['lead_id' => $mcp->id])['first_message']);
+        $this->assertTrue($mcp->refresh()->assistant);
+        Queue::assertPushed(SendProspectionMessage::class, fn ($job) => $job->leadId === $mcp->id);
+    }
+
     public function test_a_batch_can_open_with_the_gentle_message_and_hand_over_to_the_assistant(): void
     {
         $this->fake();
@@ -585,7 +663,8 @@ class WhatsAppAssistantTest extends TestCase
             $this->assertStringContainsString('Let me check.', $prompt);
             $this->assertStringContainsString('assistant virtuel de Boreil', $prompt);
         }
-        $this->assertStringContainsString('simple bonjour', Assistant::prompt($cold));
+        $this->assertStringContainsString('Tu lui as écrit en premier', $coldPrompt = Assistant::prompt($cold));
+        $this->assertStringContainsString('arguments de son secteur', $coldPrompt);
         $this->assertStringContainsString('cliqué sur ta publicité', Assistant::prompt($ad));
     }
 }

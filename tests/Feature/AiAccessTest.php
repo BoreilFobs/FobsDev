@@ -57,7 +57,7 @@ class AiAccessTest extends TestCase
             'today', 'tasks_by_project', 'list_tasks', 'list_sprints', 'add_sprint', 'update_sprint', 'list_projects', 'list_leads', 'list_quotes', 'list_messages', 'money_summary', 'list_portfolio', 'get',
             'add_task', 'update_task', 'add_project', 'update_project', 'add_payment', 'log_exchange', 'add_lead', 'update_lead', 'update_quote', 'update_message',
             'add_expense', 'update_expense', 'add_recurring_expense', 'update_recurring_expense', 'set_currency', 'add_portfolio_item', 'update_portfolio_item',
-            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template', 'update_whatsapp_assistant', 'answer_whatsapp_assistant',
+            'send_test_notification', 'delete', 'whatsapp_status', 'send_whatsapp', 'update_whatsapp_template', 'update_whatsapp_assistant', 'answer_whatsapp_assistant', 'start_whatsapp_conversation',
         ], $names->all());
         $tools = collect($this->rpc('tools/list')->json('result.tools'))->keyBy('name');
         $this->assertTrue($tools['today']['annotations']['readOnlyHint']);

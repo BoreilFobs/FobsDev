@@ -104,6 +104,16 @@
                         @else
                             <p class="text-muted mb-0">Il ne répond pas à ce prospect : c’est vous qui écrivez.</p>
                         @endif
+                        @if(! $lead->activities()->where('type', 'whatsapp')->exists())
+                            <form action="{{ route('dashboard.whatsapp.batch') }}" method="POST">
+                                @csrf
+                                <input type="hidden" name="lead_ids[]" value="{{ $lead->id }}">
+                                <input type="hidden" name="mode" value="conversation">
+                                <button type="submit" class="btn btn-primary w-100"><i class="bi bi-chat-dots" aria-hidden="true"></i>Lancer la discussion avec l’IA</button>
+                            </form>
+                            <p class="form-text m-0">L’IA écrit {{ Str::limit(App\Services\Assistant::openerLabel(), 90) }}, puis mène la conversation jusqu’à votre offre, avec les arguments de son secteur. Sans réponse, elle relance.</p>
+                            @error('lead_ids')<p class="text-danger small mb-0">{{ $message }}</p>@enderror
+                        @endif
                         <form action="{{ route('dashboard.leads.assistant', $lead) }}" method="POST">
                             @csrf
                             @method('PATCH')

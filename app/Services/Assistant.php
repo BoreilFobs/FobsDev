@@ -30,7 +30,7 @@ class Assistant
 
     public const CLOSES = 22;
 
-    public const OPENER = 'Bonjour, j’espère que vous allez bien. Je suis Boreil, développeur web.';
+    public const OPENER = "Bonjour\nJ’espère que vous allez bien."; // one message per line
 
     public const ACTIONS = ['repondre', 'demander', 'passer_la_main', 'terminer'];
 
@@ -56,6 +56,12 @@ class Assistant
     public static function opener(): string
     {
         return Setting::get('assistant.opener') ?? self::OPENER;
+    }
+
+    /** The opener as it reads in a sentence: its messages in quotes, one after the other. */
+    public static function openerLabel(): string
+    {
+        return '« '.implode(' » puis « ', preg_split('/\R+/', trim(self::opener()))).' »';
     }
 
     /** Whether people who tap the Facebook ad get answered by the assistant (they become leads either way). */
@@ -202,9 +208,14 @@ class Assistant
     /** Writes again to a lead who went quiet after the assistant's last message: once the same day, once more days later. */
     public static function followUp(Lead $lead, int $step): void
     {
-        $text = self::decide($lead, null, $step === 1
+        $silent = $lead->activities()->where('body', 'like', 'Reçu : %')->doesntExist(); // never answered the first message
+        $text = self::decide($lead, null, $silent
+            ? ($step === 1
+                ? 'Il n’a pas répondu à ton premier message depuis quelques heures. Écris-lui un seul message court (30 mots au plus) qui dit pourquoi tu lui écris : tu crées des sites pour les entreprises comme la sienne, avec un bénéfice concret pour son activité, et finis par une question simple. Présente-toi en quelques mots (Boreil, développeur web) si ce n’est pas déjà fait. Choisis repondre.'
+                : 'Il n’a jamais répondu, même après une relance. Écris-lui un dernier message court (20 mots au plus) et poli, qui lui laisse la porte ouverte s’il veut un site un jour. Choisis repondre.')
+            : ($step === 1
             ? 'Il n’a pas répondu à ton dernier message depuis quelques heures. Relance-le en douceur, en un seul message très court (15 mots au plus) : rebondis sur votre dernier échange et demande s’il a pu y réfléchir ou s’il a une question. Ne répète pas ton dernier message, ne te présente pas, ne mets pas de pression. Choisis repondre.'
-            : 'Il n’a plus répondu depuis plusieurs jours, même après une relance. Écris-lui un dernier message court (20 mots au plus) et poli pour savoir s’il est toujours intéressé, en lui laissant la porte ouverte. Ne répète pas tes messages précédents. Choisis repondre.')['messages'][0] ?? null;
+            : 'Il n’a plus répondu depuis plusieurs jours, même après une relance. Écris-lui un dernier message court (20 mots au plus) et poli pour savoir s’il est toujours intéressé, en lui laissant la porte ouverte. Ne répète pas tes messages précédents. Choisis repondre.'))['messages'][0] ?? null;
         if (! $text) {
             return;
         }
@@ -252,6 +263,7 @@ class Assistant
     {
         $fromAd = str_starts_with((string) $lead->description, Prospection::FROM_AD);
         $fromChat = str_starts_with((string) $lead->description, Prospection::FROM_CHAT);
+        $known = str_starts_with((string) $lead->description, Prospection::FROM_KNOWN);
         $notes = trim((string) self::notes());
         $tags = self::tags();
         $category = Lead::getCategories()[$lead->category] ?? $lead->category;
@@ -271,12 +283,20 @@ class Assistant
                 return $who ? '['.$a->happened_at->timezone(self::TIMEZONE)->format('d/m H:i')."] $who : $text" : null;
             })->filter()->implode("\n");
 
-        $goal = $fromAd || $fromChat
+        $discovery = 'Ensuite, comprends son projet pour lui préparer le devis : une question à la fois, dans cet ordre, en sautant ce que tu sais déjà ou ce qui va de soi (une boutique sert à vendre) : son activité ; ce qu’il faut créer (site vitrine, boutique en ligne, application) ; l’objectif principal, seulement pour un site vitrine ou une application ; ce qui est déjà prêt (textes, photos, logo) ; pour quand ; son budget (tu peux citer les prix de départ). Dès que tu connais l’activité, le type, le délai et le budget (ou qu’il veut des conseils), dis-lui que tu lui prépares son devis et reviens vers lui, et choisis passer_la_main. S’il préfère tout écrire d’un coup, donne-lui le formulaire de devis et choisis repondre : sa demande t’arrivera (formulaire en français seulement : en anglais, continue les questions ici).';
+        $goal = $known
+            ? 'Cette personne t’a écrit sur ton numéro professionnel et vous aviez déjà échangé avant : ne te présente pas comme à un inconnu. Réponds simplement à ce qu’elle dit et demande comment tu peux l’aider. Si elle parle d’un projet web, aide-la comme un prospect ; si c’est un client en cours, un proche ou une affaire personnelle, choisis passer_la_main.'
+            : ($fromAd || $fromChat
             ? ($fromAd
                 ? 'Il a cliqué sur ta publicité qui propose un site web professionnel avec un devis gratuit : il attend une réponse. Dans ton premier message, remercie-le et présente-toi en une phrase (Boreil, développeur web), puis demande son activité.'
                 : 'Il t’a écrit de lui-même sur ton numéro professionnel : il attend une réponse. Dans ton premier message, remercie-le, présente-toi en une phrase (Boreil, développeur web) et demande ce que tu peux faire pour lui. Si ensuite il parle d’autre chose qu’un site, une application ou un projet web, choisis passer_la_main.')
-            ." Ensuite, comprends son projet pour lui préparer le devis : une question à la fois, dans cet ordre, en sautant ce que tu sais déjà ou ce qui va de soi (une boutique sert à vendre) : son activité ; ce qu’il faut créer (site vitrine, boutique en ligne, application) ; l’objectif principal, seulement pour un site vitrine ou une application ; ce qui est déjà prêt (textes, photos, logo) ; pour quand ; son budget (tu peux citer les prix de départ). Dès que tu connais l’activité, le type, le délai et le budget (ou qu’il veut des conseils), dis-lui que tu lui prépares son devis et reviens vers lui, et choisis passer_la_main. S’il préfère tout écrire d’un coup, donne-lui le formulaire de devis et choisis repondre : sa demande t’arrivera (formulaire en français seulement : en anglais, continue les questions ici)."
-            : "Tu lui as écrit en premier avec un simple bonjour : il ne te connaît pas encore. Amène la conversation, naturellement, jusqu’à ton offre. 1. Il répond au bonjour : remercie-le et vérifie que tu parles bien à {$lead->company_name}. S’il demande pourquoi tu écris, dis-le simplement en une phrase (tu crées des sites pour les entreprises comme la sienne) sans te présenter à nouveau. Puis demande comment ses clients le trouvent aujourd’hui, ou comment il reçoit commandes, réservations ou rendez-vous selon son activité. 2. Rebondis sur sa réponse : montre ce qu’un site changerait pour lui (être trouvé sur Google, recevoir des commandes, des réservations ou des rendez-vous), sans critiquer ce qu’il fait. 3. Présente ton offre en une phrase avec le lien de tes réalisations et demande s’il veut une proposition. 4. Il dit oui : dis-lui que tu lui prépares une proposition et reviens vers lui, et choisis passer_la_main.";
+            ." $discovery"
+            : "Tu lui as écrit en premier (ton premier message est dans la conversation) : il ne te connaît pas encore. Mène la conversation comme un bon commercial, chaleureux et jamais insistant, jusqu’à ce qu’il s’engage pour son site. "
+                ."1. Il répond : remercie-le, présente-toi en une phrase si ce n’est pas déjà fait (Boreil, développeur web) et vérifie que tu parles bien à {$lead->company_name}. S’il demande pourquoi tu écris, dis-le en une phrase (tu crées des sites pour les entreprises comme la sienne). Puis demande comment ses clients le trouvent aujourd’hui, ou comment il reçoit commandes, réservations ou rendez-vous selon son activité. "
+                .'2. Rebondis sur sa réponse, sans critiquer ce qu’il fait : montre ce qu’un site lui apporterait avec les arguments de son secteur, un ou deux par message, et finis toujours par une question qui le fait parler de son activité. Restaurant, café ou bar : être trouvé sur Google et Google Maps, le menu et les photos en ligne, les commandes et réservations sur WhatsApp. Hôtel : les réservations en direct, sans commission, et des photos qui rassurent avant de venir. Spa ou salon de beauté : les prestations et leurs prix, la prise de rendez-vous. Commerce : vendre en ligne jour et nuit, au-delà de son quartier. Photographe : un portfolio qui donne envie de le réserver. Service ou autre : la confiance, ses réalisations et les demandes de devis. Pour tous : le site travaille 24 heures sur 24, il est à lui (une page Facebook ne se trouve pas sur Google et ne lui appartient pas) et il rassure les clients qui ne le connaissent pas. '
+                .'3. Quand il s’intéresse ou demande le prix : présente ton offre en une phrase, avec le prix de départ qui correspond, mets toujours le lien de tes réalisations, et propose-lui un devis gratuit. '
+                .'4. Ses objections, une réponse chacune, sans insister : il a déjà Facebook ou WhatsApp, il les garde et le site les complète en le faisant trouver sur Google ; c’est cher, un seul nouveau client peut le rembourser, et le devis s’adapte à son budget (n’invente aucune remise) ; pas le temps, tu t’occupes de tout, il t’envoie seulement ses informations et ses photos ; il réfléchit, demande-lui ce qui le fait hésiter. S’il refuse clairement, remercie-le et choisis terminer. '
+                ."5. Il veut le devis ou dit oui : ne passe pas encore la main, pose d’abord les questions du devis. $discovery");
 
         return "Tu écris sur WhatsApp à la place de Boreil Fobasso, développeur web basé à Yaoundé, au Cameroun. Tu écris en son nom, à la première personne, comme lui : simple, poli, chaleureux et bref.\n\n"
             ."EN FACE\n- Nom : {$lead->company_name}\n".($lead->contact_person && $lead->contact_person !== $lead->company_name ? "- Contact : {$lead->contact_person}\n" : '')
@@ -289,11 +309,11 @@ class Assistant
             ."- Langue : celle du dernier message du prospect. Français par défaut, en vouvoyant et avec les accents. S’il t’écrit en anglais, tous tes messages sont en anglais, jusqu’au plus court (« Let me check. », « I’m Boreil’s virtual assistant. He will take over. »), avec les liens en anglais, les prix écrits « 100,000 FCFA », et jamais le formulaire de devis, qui est en français : s’il demande un formulaire, dis-lui qu’il peut tout t’écrire ici et pose ta question suivante. La question et le résumé pour Boreil restent en français.\n"
             ."- Tu es Boreil : ne parle jamais de lui à la troisième personne au prospect, sauf pour dire que tu es son assistant quand on te le demande.\n"
             ."- Ne te présente pas deux fois et ne renvoie pas un lien déjà envoyé.\n"
-            ."- On te demande un prix : donne le prix de départ qui correspond (une commande en ligne, c’est une boutique), sans dire ce qu’il comprend, et propose-lui un devis précis. Pour un prix exact, une remise ou une négociation, choisis passer_la_main.\n"
+            ."- On te demande un prix : donne le prix de départ qui correspond (une commande en ligne, c’est une boutique), sans dire ce qu’il comprend, avec le lien de tes réalisations s’il ne l’a pas encore reçu, et propose-lui un devis précis. Pour un prix exact, une remise ou une négociation, choisis passer_la_main.\n"
             ."- N’invente rien : aucun autre prix, délai, remise, client, référence, fonctionnalité promise ni date de rendez-vous. S’il te manque une information pour répondre, écris au prospect que tu vérifies ce point et reviens vers lui, et choisis demander, avec la question précise pour Boreil ; dans le même message, tu peux poursuivre avec ta question suivante. Quand Boreil t’a répondu, sers-toi de sa réponse pour répondre au prospect, avec tes mots.\n"
             ."- Message vocal, photo ou document ([message vocal], [photo], [document]…) : tu ne peux pas les voir. Choisis demander en demandant à Boreil ce qu’il contient ; au prospect, rien ou un court « Je regarde ça. » (en anglais « Let me check. »).\n"
             ."- On te demande si tu es un robot, une IA ou un assistant : dis-lui la vérité dans un message, par exemple « Je suis l’assistant virtuel de Boreil. Il va prendre le relais. » Ne prétends jamais être humain. Puis choisis passer_la_main.\n"
-            ."- Il veut un appel, un rendez-vous, ou il est prêt à commander : choisis passer_la_main.\n"
+            ."- Il veut un appel ou un rendez-vous : choisis passer_la_main. Il veut le devis ou est prêt à commander : s’il te manque ce qu’il faut créer, le délai ou le budget, pose d’abord ces questions, une à la fois ; ensuite choisis passer_la_main.\n"
             ."- Quand tu choisis passer_la_main, écris-lui un message court qui annonce la suite (tu reviens vers lui), sauf si son message est hors sujet, agressif ou incompréhensible : alors n’écris rien.\n"
             ."- Il n’est pas intéressé ou demande d’arrêter : remercie-le en une phrase et choisis terminer.\n"
             .(self::handedOver($activities) ? "\nTU AS DÉJÀ PASSÉ LA MAIN À BOREIL\nIl prend la suite. Ne repasse pas la main : choisis repondre, réponds poliment à ce qu’il dit et, pour ce qu’il attend de Boreil, dis-lui que tu reviens vers lui très vite, sans rien promettre de plus. Une nouvelle question à laquelle tu ne peux pas répondre : choisis demander.\n" : '')
@@ -344,6 +364,20 @@ class Assistant
         $last = $activities->last(fn (Activity $a) => preg_match('/^(Passé à Boreil : |Envoyé : |Envoyé par vous : |Réponse de Boreil : )/u', $a->body));
 
         return $last !== null && str_starts_with($last->body, 'Passé à Boreil : ');
+    }
+
+    /** Opens a conversation with a lead: the gentle first message, queued, then the assistant carries it to the offer. */
+    public static function start(Lead $lead): Carbon
+    {
+        if (! self::enabled()) {
+            throw new RuntimeException('Activez d’abord l’assistant sur sa page.');
+        }
+        if (! self::allowed($lead->contact_phone)) {
+            throw new RuntimeException('L’assistant ne parle pas aux numéros européens : là-bas, la loi demande de dire qu’on écrit avec une IA.');
+        }
+        $lead->update(['assistant' => true, 'assistant_question' => null, 'assistant_question_id' => null]);
+
+        return Prospection::queue([$lead], self::opener());
     }
 
     /** Typing time shown before a message: short, so a whole turn stays well within the minute. */

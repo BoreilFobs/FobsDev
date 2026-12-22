@@ -142,6 +142,11 @@ class Prospection
 
     public const FROM_CHAT = 'A écrit de lui-même sur WhatsApp';
 
+    public const FROM_KNOWN = 'Vous avait déjà écrit sur WhatsApp';
+
+    /** The label each new contact gets, after where they come from: it sorts the leads list. */
+    public const SOURCES = ['ad' => 'Publicité Facebook', 'chat' => 'Contact WhatsApp', 'known' => 'Déjà en contact'];
+
     /**
      * A message that reached the linked phone (Evolution "messages.upsert" data). When it comes from a lead, it goes in
      * the lead's journal, the lead moves to "Réponse reçue" and shows in today's list. The first message of someone who
@@ -156,20 +161,16 @@ class Prospection
         $phone = self::phone($data);
         $lead = $phone ? Lead::whereNotNull('contact_phone')->get()->first(fn (Lead $l) => WhatsApp::samePhone($l->contact_phone, $phone)) : null;
         $text = self::text($data);
-        // someone new: from the Facebook ad, or writing on their own (the site's WhatsApp button, a shared number),
-        // unless the owner has already written to them from this number (then they know each other)
+        // anyone new who writes on their own becomes a lead; where they come from only sorts them
+        // shortcut: a private id without its phone number (Evolution gave none before 2026-12-21) is skipped, resolve the id if it comes back
         $new = null;
-        if ($phone && ! $lead && $text !== null) {
+        if ($phone && ! $lead && $text !== null && self::individual($data)) {
             $ad = self::adTitle($data);
-            if ($ad !== null) {
-                $new = 'ad';
-                $origin = self::FROM_AD.($ad !== '' ? ' « '.$ad.' »' : '').'.';
-                $answer = Assistant::forAds();
-            } elseif (Assistant::forOthers() && self::individual($data) && ! WhatsApp::wroteTo(self::jids($data))) {
-                $new = 'chat';
-                $origin = self::FROM_CHAT.'.';
-                $answer = true;
-            }
+            [$new, $origin, $answer] = match (true) {
+                $ad !== null => ['ad', self::FROM_AD.($ad !== '' ? ' « '.$ad.' »' : '').'.', Assistant::forAds()],
+                WhatsApp::wroteTo(self::jids($data)) => ['known', self::FROM_KNOWN.self::via($data).'.', Assistant::forOthers()],
+                default => ['chat', self::FROM_CHAT.self::via($data).'.', Assistant::forOthers()],
+            };
         }
         if ($new) {
             $name = trim((string) ($data['pushName'] ?? ''));
@@ -182,7 +183,11 @@ class Prospection
                 'status' => Lead::STATUS_NOT_TOUCHED,
                 'priority' => Lead::PRIORITY_HIGH,
                 'assistant' => $answer && Assistant::allowed($phone),
+                'tags' => [self::SOURCES[$new]],
             ]);
+        } elseif ($lead && ! $lead->assistant && $text !== null && Assistant::allowed($lead->contact_phone)
+            && $lead->activities()->where('body', 'like', 'Assistant en pause : %')->doesntExist()) {
+            $lead->update(['assistant' => true]); // never stopped by the owner (an older lead): it answers them too
         }
         if (! $lead || $text === null) {
             return null; // not a lead; or a reaction, an edit, a read receipt
@@ -234,26 +239,57 @@ class Prospection
     public static function text(array $data): ?string
     {
         $m = $data['message'] ?? [];
-        $text = $m['conversation'] ?? $m['extendedTextMessage']['text'] ?? $m['imageMessage']['caption'] ?? $m['videoMessage']['caption'] ?? null;
+        while (is_array($inner = $m['ephemeralMessage']['message'] ?? $m['viewOnceMessage']['message'] ?? $m['viewOnceMessageV2']['message'] ?? $m['documentWithCaptionMessage']['message'] ?? null)) {
+            $m = $inner; // disappearing, view-once and captioned documents wrap the real message
+        }
+        $text = $m['conversation'] ?? $m['extendedTextMessage']['text'] ?? $m['imageMessage']['caption'] ?? $m['videoMessage']['caption'] ?? $m['documentMessage']['caption']
+            ?? $m['buttonsResponseMessage']['selectedDisplayText'] ?? $m['templateButtonReplyMessage']['selectedDisplayText'] ?? $m['listResponseMessage']['title']
+            ?? $m['interactiveResponseMessage']['body']['text'] ?? null;
 
         return $text ?? match (true) {
-            isset($m['audioMessage']) => '[message vocal]', isset($m['imageMessage']) => '[photo]', isset($m['videoMessage']) => '[vidéo]',
-            isset($m['documentMessage']) || isset($m['documentWithCaptionMessage']) => '[document]', isset($m['stickerMessage']) => '[autocollant]',
-            isset($m['contactMessage']) => '[contact]', isset($m['locationMessage']) => '[position]', default => null,
+            isset($m['audioMessage']) => '[message vocal]', isset($m['imageMessage']) => '[photo]', isset($m['videoMessage']) || isset($m['ptvMessage']) => '[vidéo]',
+            isset($m['documentMessage']) => '[document]', isset($m['stickerMessage']) => '[autocollant]',
+            isset($m['contactMessage']) || isset($m['contactsArrayMessage']) => '[contact]', isset($m['locationMessage']) || isset($m['liveLocationMessage']) => '[position]',
+            // anything else a person sent still counts; only reactions, edits, deletions and receipts are not messages
+            (bool) array_diff(array_keys($m), ['reactionMessage', 'encReactionMessage', 'protocolMessage', 'editedMessage', 'pollUpdateMessage', 'senderKeyDistributionMessage', 'messageContextInfo', 'keepInChatMessage', 'pinInChatMessage']) => '[message]',
+            default => null,
         };
     }
 
     /** The ad's title when the message was sent from a Click-to-WhatsApp ad ('' when it has none), else null. */
     public static function adTitle(array $data): ?string
     {
-        $contexts = array_merge([$data['contextInfo'] ?? null], array_map(fn ($part) => is_array($part) ? ($part['contextInfo'] ?? null) : null, (array) ($data['message'] ?? [])));
-        foreach (array_filter($contexts, 'is_array') as $c) {
+        foreach (self::contexts($data) as $c) {
             if (($c['conversionSource'] ?? null) === 'FB_Ads' || ($c['externalAdReply']['sourceType'] ?? null) === 'ad') {
                 return trim((string) ($c['externalAdReply']['title'] ?? ''));
             }
         }
 
         return null;
+    }
+
+    /** How a direct contact opened the chat, as WhatsApp tells it, in words for the lead's description. */
+    private static function via(array $data): string
+    {
+        foreach (self::contexts($data) as $c) {
+            $how = match ($c['entryPointConversionSource'] ?? null) {
+                'click_to_chat_link' => 'un lien WhatsApp, comme le bouton du site',
+                'phone_number_hyperlink' => 'votre numéro, touché sur une page',
+                'global_search_new_chat' => 'votre numéro, cherché dans WhatsApp',
+                default => null,
+            };
+            if ($how) {
+                return " (par $how)";
+            }
+        }
+
+        return '';
+    }
+
+    /** The message's context blocks: Evolution's own and those inside the message parts. */
+    private static function contexts(array $data): array
+    {
+        return array_values(array_filter(array_merge([$data['contextInfo'] ?? null], array_map(fn ($part) => is_array($part) ? ($part['contextInfo'] ?? null) : null, (array) ($data['message'] ?? []))), 'is_array'));
     }
 
     /** Asks Gemini; with $schema the answer is JSON in that shape. Throws a RuntimeException in French when it fails. */

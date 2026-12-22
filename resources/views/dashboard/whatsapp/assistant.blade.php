@@ -99,7 +99,7 @@
                     <div class="d-grid gap-2">
                         <label class="form-label h6 mb-0" for="as-opener">Message d’accroche</label>
                         <textarea class="form-control" id="as-opener" name="opener" rows="2" maxlength="1000">{{ old('opener', App\Services\Assistant::opener()) }}</textarea>
-                        <p class="form-text m-0">Le premier message quand vous choisissez l’accroche dans « Envoyer à la sélection » ; «&nbsp;{entreprise}&nbsp;» devient le nom du prospect. Videz le champ pour revenir au message de départ.</p>
+                        <p class="form-text m-0">Le début d’une discussion lancée avec l’IA (sur la fiche d’un prospect ou dans « Envoyer à la sélection »). Chaque ligne part en message séparé ; «&nbsp;{entreprise}&nbsp;» devient le nom du prospect. Videz le champ pour revenir au message de départ.</p>
                     </div>
 
                     <div class="d-grid gap-2">

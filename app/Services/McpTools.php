@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 /**
  * Everything the admin can do by hand, as tools for the "Accès IA" endpoint (McpController).
@@ -191,7 +192,7 @@ class McpTools
                 'opens' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 23, 'description' => 'Hour it starts answering, Cameroon time; the number shows online during its hours'],
                 'closes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 24, 'description' => 'Hour it stops, after opens'],
                 'owner_phone' => $str + ['description' => 'The owner’s personal number, where the assistant asks its questions; not the linked one'],
-                'opener' => $strOrNull + ['description' => 'The gentle first message; {entreprise} becomes the lead’s name; null brings back the default'],
+                'opener' => $strOrNull + ['description' => 'The gentle first message, one WhatsApp message per line; {entreprise} becomes the lead’s name; null brings back the default'],
                 'notes' => $strOrNull + ['description' => 'Facts and instructions it must know, in French; they come before its own rules. Replaces the existing ones'],
                 'labels' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The labels it may put on leads, replacing the list; empty: it puts none'],
             ]), fn ($a) => $this->updateWhatsappAssistant($a), 'change'],
@@ -199,6 +200,9 @@ class McpTools
             'answer_whatsapp_assistant' => ['Answer the WhatsApp assistant’s question about a lead (whatsapp_status → assistant.waiting_on_owner), or give it any information about that lead, as the owner does by WhatsApp with « #id … ». It notes it in the conversation and uses it to write to the lead. « stop » takes the conversation back for the owner.', $obj([
                 'lead_id' => $int, 'text' => $str + ['description' => 'The answer, in French'],
             ], ['lead_id', 'text']), fn ($a) => $this->answerWhatsappAssistant($a), 'change'],
+            'start_whatsapp_conversation' => ['Have the WhatsApp assistant open a conversation with a lead who has not been written to: it sends the gentle first message (queued like any message), then carries the conversation to the offer like a salesperson, with arguments for the lead’s sector, and follows up if nobody answers. Not for European numbers.', $obj([
+                'lead_id' => $int,
+            ], ['lead_id']), fn ($a) => $this->startWhatsappConversation($a), 'add'],
 
             'update_whatsapp_template' => ['Change the first WhatsApp message of a sector, used when no text is given. An empty text brings back the default.', $obj([
                 'category' => $enum(array_keys(Prospection::DEFAULTS)), 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
@@ -714,6 +718,22 @@ class McpTools
         $a = $this->check($a, ['lead_id' => 'required|integer|exists:leads,id', 'text' => 'required|string|max:2000']);
 
         return ['lead' => "lead:{$a['lead_id']}", 'result' => Assistant::answer(Lead::findOrFail($a['lead_id']), trim($a['text']))];
+    }
+
+    private function startWhatsappConversation(array $a): array
+    {
+        $a = $this->check($a, ['lead_id' => 'required|integer|exists:leads,id']);
+        $lead = Lead::findOrFail($a['lead_id']);
+        if (! WhatsApp::number($lead->contact_phone)) {
+            throw ValidationException::withMessages(['lead_id' => 'This lead has no usable phone number.']);
+        }
+        try {
+            $at = Assistant::start($lead);
+        } catch (RuntimeException $e) {
+            throw ValidationException::withMessages(['lead_id' => $e->getMessage()]);
+        }
+
+        return ['lead' => "lead:{$lead->id}", 'first_message' => Assistant::opener(), 'leaves_at' => $at->timezone(Assistant::TIMEZONE)->format('Y-m-d H:i')];
     }
 
     private function updateWhatsappTemplate(array $a): array

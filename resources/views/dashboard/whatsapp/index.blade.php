@@ -209,7 +209,7 @@
                         </div>
                         <div class="form-check">
                             <input class="form-check-input" type="radio" name="mode" id="mode-conversation" value="conversation" @disabled(! $assistantOn)>
-                            <label class="form-check-label" for="mode-conversation">L’accroche « {{ Str::limit(App\Services\Assistant::opener(), 70) }} », puis l’assistant mène la conversation @unless($assistantOn)<span class="text-muted">(assistant à activer)</span>@endunless</label>
+                            <label class="form-check-label" for="mode-conversation">L’accroche {{ Str::limit(App\Services\Assistant::openerLabel(), 90) }}, puis l’assistant mène la conversation @unless($assistantOn)<span class="text-muted">(assistant à activer)</span>@endunless</label>
                         </div>
                     </fieldset>
                     <p class="form-text m-0">Les messages partent un par un, toutes les 40 à 90 secondes, même si vous fermez cette page. Chacun s’inscrit dans le journal du prospect, avec une relance prévue 3 jours après.</p>

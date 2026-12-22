@@ -133,6 +133,12 @@ class LeadController extends Controller
         // Send notification to all devices
         $this->firebase->notifyNewLead($lead);
 
+        if ($request->boolean('start')) { // "Créer et lancer la discussion": the same checks as a batch, then the lead's page
+            app(WhatsAppController::class)->batch(new Request(['lead_ids' => [$lead->id], 'mode' => 'conversation'])); // flashes its result
+
+            return redirect()->route('dashboard.leads.show', $lead);
+        }
+
         return redirect()->route('dashboard.leads.index')
             ->with('success', 'Prospect créé.');
     }

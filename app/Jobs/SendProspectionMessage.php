@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Lead;
+use App\Services\Assistant;
 use App\Services\Prospection;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -24,7 +25,14 @@ class SendProspectionMessage implements ShouldQueue
             return; // deleted while waiting
         }
         try {
-            Prospection::send($lead, Prospection::compose($lead, $this->text, $this->ai));
+            $text = Prospection::compose($lead, $this->text, $this->ai);
+            // the assistant's opener goes line by line, as separate messages ("Bonjour", then "J'espère que vous allez bien.")
+            foreach ($this->text !== null && $this->text === Assistant::opener() ? preg_split('/\R+/', trim($text)) : [$text] as $part) {
+                Prospection::send($lead, $part);
+            }
+            if ($lead->refresh()->assistant) { // the assistant's conversation: it follows up if nobody answers
+                Assistant::scheduleFollowUp($lead, (int) $lead->activities()->where('type', 'whatsapp')->max('id'), 1);
+            }
         } catch (Throwable $e) {
             $lead->activities()->create(['type' => 'note', 'body' => \App\Http\Controllers\WhatsAppController::FAILED.$e->getMessage(), 'happened_at' => now()]);
         }

@@ -168,7 +168,7 @@ class WhatsAppController extends Controller
         if ($request->boolean('enabled') && ! $owner) {
             return back()->withErrors(['owner_phone' => 'Donnez votre numéro personnel : l’assistant vous y pose ses questions.'])->withInput();
         }
-        $opener = trim((string) ($data['opener'] ?? ''));
+        $opener = trim(str_replace("\r\n", "\n", (string) ($data['opener'] ?? ''))); // a textarea sends \r\n
         $tags = Assistant::cleanTags(explode("\n", (string) ($data['tags'] ?? '')));
         Setting::put('assistant.enabled', $request->boolean('enabled') ? '1' : null);
         Setting::put('assistant.ads', $request->boolean('ads') ? null : '0');
@@ -284,7 +284,7 @@ class WhatsAppController extends Controller
 
     /**
      * Posted by the Evolution API for every message on the phone: the owner's answers to the assistant, messages typed on
-     * the phone, and leads' messages (a Facebook ad contact becomes a lead); anything else is ignored.
+     * the phone, and everyone else's messages (anyone new becomes a lead); groups and statuses are ignored.
      */
     public function webhook(Request $request, string $token)
     {
@@ -300,7 +300,7 @@ class WhatsAppController extends Controller
                 app(FirebaseService::class)->sendToAllAdmins(
                     match ($reply['new']) {
                         'ad' => 'Nouveau contact de la publicité : '.$reply['lead']->company_name,
-                        'chat' => 'Nouveau contact WhatsApp : '.$reply['lead']->company_name,
+                        'chat', 'known' => 'Nouveau contact WhatsApp : '.$reply['lead']->company_name,
                         default => $reply['lead']->company_name.' a répondu sur WhatsApp',
                     },
                     Str::limit($reply['text'], 140), ['url' => route('dashboard.leads.show', $reply['lead'])]);

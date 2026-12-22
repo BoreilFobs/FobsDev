@@ -107,7 +107,7 @@ class WhatsAppProspectionTest extends TestCase
 
         $this->postJson($url, $message('237677000005@s.whatsapp.net', 'Oui, combien ça coûte ?'))->assertNoContent();
         $this->postJson($url, $message('237677000005@s.whatsapp.net', 'Oui, combien ça coûte ?'))->assertNoContent(); // delivered twice
-        $this->postJson($url, $message('237655555555@s.whatsapp.net', 'Un message privé'))->assertNoContent();
+        $this->postJson($url, $message('237655555555@s.whatsapp.net', 'Bonjour, c’est encore moi'))->assertNoContent(); // someone new to the leads, whom the number already wrote to
         $this->postJson($url, $message('237677000005@s.whatsapp.net', 'Envoyé depuis le téléphone', true))->assertNoContent();
         $this->postJson($url, $message('123456789@lid', 'Je suis intéressé', false, ['remoteJidAlt' => '237699000001@s.whatsapp.net']))->assertNoContent();
         $this->postJson(route('whatsapp.webhook', 'mauvais-jeton'), $message('237677000005@s.whatsapp.net', 'Faux'))->assertNotFound();
@@ -118,7 +118,10 @@ class WhatsAppProspectionTest extends TestCase
         // what the owner types on the phone itself goes in the journal too
         $this->assertSame(['Reçu : Oui, combien ça coûte ?', 'Envoyé par vous : Envoyé depuis le téléphone'], $lead->activities()->orderBy('id')->pluck('body')->all());
         $this->assertSame(['Reçu : Je suis intéressé'], $other->activities()->pluck('body')->all());
-        $this->assertSame(3, Activity::count());
+        $known = Lead::where('contact_phone', '+237 655 55 55 55')->sole();
+        $this->assertSame(['Déjà en contact'], $known->tags);
+        $this->assertSame(['Reçu : Bonjour, c’est encore moi'], $known->activities()->pluck('body')->all());
+        $this->assertSame(4, Activity::count());
     }
 
     public function test_a_batch_leaves_spaced_out_and_numbers_without_whatsapp_are_said_at_once(): void

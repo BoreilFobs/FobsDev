@@ -121,6 +121,10 @@
             <div class="form-actions">
                 <a href="{{ $l ? route('dashboard.leads.show', $l) : route('dashboard.leads.index') }}" class="btn btn-outline-secondary">Annuler</a>
                 <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg" aria-hidden="true"></i>{{ $l ? 'Enregistrer les modifications' : 'Créer le prospect' }}</button>
+                {{-- after the main button: Enter in a field must only save --}}
+                @if(! $l && App\Services\WhatsApp::configured() && App\Services\Assistant::enabled())
+                    <button type="submit" name="start" value="1" class="btn btn-outline-secondary"><i class="bi bi-chat-dots" aria-hidden="true"></i>Créer et lancer la discussion avec l’IA</button>
+                @endif
             </div>
         </div>
     </div>
