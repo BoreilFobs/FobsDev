@@ -59,6 +59,7 @@ class WhatsAppAssistantTest extends TestCase
             'evo.test/message/sendText/*' => $sent,
             'evo.test/instance/setPresence/*' => fn (Request $r) => Http::response(['presence' => $r['presence']], 201),
             'evo.test/chat/markMessageAsRead/*' => Http::response(['read' => 'success'], 201),
+            'evo.test/chat/sendPresence/*' => Http::response(['presence' => 'composing'], 201),
             'evo.test/chat/findMessages/*' => fn (Request $r) => Http::response(['messages' => ['total' => $r['where']['key']['remoteJid'] === self::FRIEND.'@s.whatsapp.net' ? 2 : 0, 'records' => []]]),
             'generativelanguage.googleapis.com/*' => $ai,
         ]);
@@ -158,11 +159,11 @@ class WhatsAppAssistantTest extends TestCase
             ->assertDontSee('Appel prévu jeudi'); // only what belongs to the conversation
         $this->get(route('dashboard.conversations', ['filtre' => 'ia']))->assertOk()->assertSee('Le Bon Goût')->assertDontSee('Hôtel Sawa');
 
-        // writing from the page sends it and stops the assistant for that lead
+        // writing from the page sends it; the assistant carries on (only its switch or « stop » stops it)
         $this->from(route('dashboard.conversations', ['lead' => $ai->id]))->post(route('dashboard.leads.whatsapp', $ai), ['wa_text' => 'Je vous appelle demain.'])
             ->assertRedirect(route('dashboard.conversations', ['lead' => $ai->id]));
         $this->assertSame(['Je vous appelle demain.'], $this->sentTo('237677000011'));
-        $this->assertFalse($ai->fresh()->assistant);
+        $this->assertTrue($ai->fresh()->assistant);
     }
 
     public function test_answering_shows_the_number_online_and_reads_the_messages_first(): void
@@ -177,7 +178,13 @@ class WhatsAppAssistantTest extends TestCase
         $this->assertSame('available', $calls[0]['presence']);
         $this->assertStringContainsString('markMessageAsRead', $calls[1]->url());
         $this->assertSame([['remoteJid' => '237677000011@s.whatsapp.net', 'fromMe' => false, 'id' => 'M1']], $calls[1]['readMessages']); // a phone address: Evolution skips private ids
+        // "typing…" goes to the private id they write from, or WhatsApp does not show it; then the message, without a second wait
+        $typing = $calls[$calls->count() - 2];
+        $this->assertStringContainsString('chat/sendPresence', $typing->url());
+        $this->assertSame(['1234567890@lid', 'composing'], [$typing['number'], $typing['presence']]);
+        $this->assertGreaterThanOrEqual(1500, $typing['delay']);
         $this->assertStringContainsString('sendText', $calls->last()->url());
+        $this->assertSame(0, $calls->last()['delay']);
         $this->assertNull(Cache::get("whatsapp.unread.{$lead->id}"));
     }
 
@@ -334,7 +341,7 @@ class WhatsAppAssistantTest extends TestCase
         $this->assertContains('Assistant en pause : vous reprenez la conversation.', $lead->activities()->pluck('body')->all());
     }
 
-    public function test_a_message_typed_on_the_phone_pauses_the_assistant_but_its_own_echo_does_not(): void
+    public function test_a_message_typed_on_the_phone_goes_in_the_journal_and_the_assistant_carries_on(): void
     {
         $lead = $this->lead();
         $this->fake();
@@ -346,22 +353,32 @@ class WhatsAppAssistantTest extends TestCase
 
         $this->webhook('237677000011', 'Je vous appelle demain', ['key' => ['fromMe' => true, 'id' => 'PHONE1']]);
         $lead->refresh();
-        $this->assertFalse($lead->assistant);
-        $this->assertSame(['Envoyé par vous : Je vous appelle demain', 'Assistant en pause : vous avez écrit vous-même au prospect.'], $lead->activities()->orderBy('id')->pluck('body')->all());
+        $this->assertTrue($lead->assistant);
+        $this->assertSame(['Envoyé par vous : Je vous appelle demain'], $lead->activities()->orderBy('id')->pluck('body')->all());
     }
 
     public function test_a_lead_ready_for_a_call_is_handed_over(): void
     {
         $lead = $this->lead();
-        $this->fake(['action' => 'passer_la_main', 'messages' => ['Avec plaisir, je vous appelle dans la journée.'], 'question' => 'Il veut être appelé demain matin.', 'resume' => 'Restaurant prêt pour un site vitrine']);
+        $this->fake(
+            ['action' => 'passer_la_main', 'messages' => ['Avec plaisir, je vous appelle dans la journée.'], 'question' => 'Il veut être appelé demain matin.', 'resume' => 'Restaurant prêt pour un site vitrine'],
+            ['action' => 'repondre', 'messages' => ['Je reviens vers vous très vite. Vous préférez le matin ?']],
+        );
 
         $this->webhook('237677000011', 'Vous pouvez m’appeler demain ?');
 
-        $this->assertFalse($lead->refresh()->assistant);
+        $this->assertTrue($lead->refresh()->assistant);
+        $this->assertContains('Passé à Boreil : Il veut être appelé demain matin.', $lead->activities()->pluck('body')->all());
         $owner = $this->sentTo(self::OWNER)[0];
+        $this->assertStringContainsString("Je continue de lui répondre en attendant. « #{$lead->id} stop »", $owner);
         $this->assertStringStartsWith("À vous : Le Bon Goût (#{$lead->id}), +237 677 00 00 11", $owner);
         $this->assertStringContainsString('Il veut être appelé demain matin.', $owner);
         $this->assertStringContainsString(route('dashboard.leads.show', $lead), $owner);
+
+        // it still answers the next message, knowing it handed over
+        $this->webhook('237677000011', 'Alors, vous m’appelez quand ?');
+        $this->assertSame('Je reviens vers vous très vite. Vous préférez le matin ?', last($this->sentTo('237677000011')));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], '(Tu as passé la main à Boreil, il prend la suite) : Il veut être appelé demain matin.'));
     }
 
     public function test_it_only_writes_during_its_hours_and_waits_for_the_lead_to_stop_typing(): void
@@ -376,6 +393,9 @@ class WhatsAppAssistantTest extends TestCase
 
         $lead = $this->lead();
         $received = $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Reçu : Bonsoir', 'happened_at' => now()]);
+        Queue::fake();
+        Assistant::schedule($lead, $received); // in its hours: within the minute
+        Queue::assertPushed(AssistantReply::class, fn (AssistantReply $job) => now()->diffInSeconds($job->delay) >= 8 && now()->diffInSeconds($job->delay) <= 20);
         $this->travelTo(Carbon::parse('2026-12-22 23:10', Assistant::TIMEZONE));
         Queue::fake();
 
@@ -399,23 +419,33 @@ class WhatsAppAssistantTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_a_failure_hands_the_lead_to_the_owner(): void
+    public function test_a_failure_is_tried_again_once_then_told_to_the_owner_and_the_assistant_carries_on(): void
     {
         $lead = $this->lead();
+        $ai = Http::sequence()
+            ->push(['error' => ['message' => 'quota']], 429)
+            ->push(['candidates' => [['content' => ['parts' => [['text' => json_encode(['action' => 'repondre', 'messages' => ['Bonjour, quelle est votre activité ?'], 'resume' => ''])]]]]]])
+            ->push(['error' => ['message' => 'quota']], 429)
+            ->push(['error' => ['message' => 'quota']], 429);
         Http::fake([
             'evo.test/instance/connectionState/*' => Http::response(['instance' => ['state' => 'open']]),
             'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
             'evo.test/message/sendText/*' => Http::response(['key' => ['id' => 'A1']], 201),
             'evo.test/instance/setPresence/*' => Http::response([], 201),
             'evo.test/chat/markMessageAsRead/*' => Http::response([], 201),
-            'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota']], 429),
+            'generativelanguage.googleapis.com/*' => $ai,
         ]);
 
+        // the AI fails once: tried again, it answers
         $this->webhook('237677000011', 'Bonjour');
+        $this->assertSame(['Bonjour, quelle est votre activité ?'], $this->sentTo('237677000011'));
+        $this->assertSame([], $this->sentTo(self::OWNER));
 
-        $this->assertFalse($lead->refresh()->assistant);
+        // it fails twice: the owner is told, and the assistant stays on for the next message
+        $this->webhook('237677000011', 'Vous êtes là ?');
+        $this->assertTrue($lead->refresh()->assistant);
         $this->assertContains(WhatsAppController::FAILED.'L’IA n’a pas pu écrire le message (quota).', $lead->activities()->pluck('body')->all());
-        $this->assertStringContainsString('Je n’ai pas pu lui répondre', $this->sentTo(self::OWNER)[0]);
+        $this->assertStringStartsWith("Je n’ai pas pu répondre à Le Bon Goût (#{$lead->id})", $this->sentTo(self::OWNER)[0]);
     }
 
     public function test_a_batch_can_open_with_the_gentle_message_and_hand_over_to_the_assistant(): void

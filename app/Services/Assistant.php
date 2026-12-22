@@ -158,11 +158,11 @@ class Assistant
         return ($local->hour >= $closes ? $morning->addDay() : $morning)->timezone(config('app.timezone'));
     }
 
-    /** After a lead's message: answer in a minute or two, as a person would, once they have stopped typing. */
+    /** After a lead's message: answer within the minute, once they have stopped typing (a newer message moves the turn to it). */
     public static function schedule(Lead $lead, Activity $received): void
     {
         if (self::enabled() && $lead->assistant) { // also while a question waits on the owner: it carries on with the rest
-            AssistantReply::dispatch($lead->id, $received->id)->delay(self::slot(now()->addSeconds(random_int(40, 100))));
+            AssistantReply::dispatch($lead->id, $received->id)->delay(self::slot(now()->addSeconds(random_int(8, 20))));
         }
     }
 
@@ -171,10 +171,11 @@ class Assistant
     {
         WhatsApp::presence(true); // as a person picking up the phone: online, the messages read, then typing
         WhatsApp::read(Cache::pull("whatsapp.unread.{$lead->id}", []));
-        $decision = self::decide($lead, null, $now);
+        $recent = self::recent($lead);
+        $decision = self::decide($lead, $recent, $now);
         $last = null;
         foreach ($decision['messages'] as $text) {
-            WhatsApp::send($lead->contact_phone, $text, min(12000, max(2500, mb_strlen($text) * 50)));
+            WhatsApp::send($lead->contact_phone, $text, self::typing($text), Cache::get("whatsapp.lid.{$lead->id}"));
             $last = $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par l’assistant : '.$text, 'happened_at' => now()]);
         }
         if ($decision['messages']) {
@@ -183,8 +184,8 @@ class Assistant
         self::tag($lead, $decision['etiquettes']);
         match ($decision['action']) {
             'demander' => self::ask($lead, $decision['question'] ?: 'Que dois-je répondre ?', $decision['resume']),
-            'passer_la_main' => self::handOver($lead, $decision['question'] ?: 'Le prospect attend la suite.', $decision['resume']),
-            'terminer' => self::pause($lead, 'le prospect n’est pas intéressé.'),
+            'passer_la_main' => self::handedOver($recent) ? null : self::handOver($lead, $decision['question'] ?: 'Le prospect attend la suite.', $decision['resume']), // told once, until the owner steps in
+            'terminer' => null, // thanked: no follow-up, but it still answers if they write again
             default => $last ? self::scheduleFollowUp($lead, $last->id, 1) : null,
         };
     }
@@ -208,7 +209,7 @@ class Assistant
             return;
         }
         WhatsApp::presence(true);
-        WhatsApp::send($lead->contact_phone, $text, min(12000, max(2500, mb_strlen($text) * 50)));
+        WhatsApp::send($lead->contact_phone, $text, self::typing($text), Cache::get("whatsapp.lid.{$lead->id}"));
         $sent = $lead->activities()->create(['type' => 'whatsapp', 'body' => self::FOLLOW_UP.$text, 'happened_at' => now()]);
         $lead->update(['last_contact_date' => now()]);
         if ($step === 1) {
@@ -254,7 +255,7 @@ class Assistant
         $notes = trim((string) self::notes());
         $tags = self::tags();
         $category = Lead::getCategories()[$lead->category] ?? $lead->category;
-        $activities ??= $lead->activities()->whereIn('type', ['whatsapp', 'note'])->latest('happened_at')->latest('id')->take(40)->get()->reverse();
+        $activities ??= self::recent($lead);
         $lines = $activities->map(function (Activity $a) {
                 $text = Str::after($a->body, ' : ');
                 $who = match (true) {
@@ -263,6 +264,7 @@ class Assistant
                     str_starts_with($a->body, 'Envoyé') => 'Toi (Boreil)',
                     str_starts_with($a->body, 'Question à Boreil : ') => '(Tu as demandé à Boreil)',
                     str_starts_with($a->body, 'Réponse de Boreil : ') => '(Boreil t’a répondu, sers-t’en)',
+                    str_starts_with($a->body, 'Passé à Boreil : ') => '(Tu as passé la main à Boreil, il prend la suite)',
                     default => null,
                 };
 
@@ -294,6 +296,7 @@ class Assistant
             ."- Il veut un appel, un rendez-vous, ou il est prêt à commander : choisis passer_la_main.\n"
             ."- Quand tu choisis passer_la_main, écris-lui un message court qui annonce la suite (tu reviens vers lui), sauf si son message est hors sujet, agressif ou incompréhensible : alors n’écris rien.\n"
             ."- Il n’est pas intéressé ou demande d’arrêter : remercie-le en une phrase et choisis terminer.\n"
+            .(self::handedOver($activities) ? "\nTU AS DÉJÀ PASSÉ LA MAIN À BOREIL\nIl prend la suite. Ne repasse pas la main : choisis repondre, réponds poliment à ce qu’il dit et, pour ce qu’il attend de Boreil, dis-lui que tu reviens vers lui très vite, sans rien promettre de plus. Une nouvelle question à laquelle tu ne peux pas répondre : choisis demander.\n" : '')
             .($lead->assistant_question ? "\nTU ATTENDS LA RÉPONSE DE BOREIL À\n{$lead->assistant_question}\nEn attendant, continue la conversation sur le reste. Si le prospect revient sur ce point, dis-lui que tu vérifies encore et reviens vers lui, sans rien inventer, et choisis repondre : Boreil a déjà ta question.\n" : '')
             .($tags ? "\nÉTIQUETTES, pour son suivi\n- Déjà posées : ".($lead->tags ? implode(', ', $lead->tags) : 'aucune')."\n- Ajoute seulement celles que le prospect a dites ou montrées lui-même, jamais une supposition ni une simple demande d’information, parmi : ".implode(', ', $tags).". Aucune si rien de nouveau.\n" : '')
             ."\nLA CONVERSATION, la plus ancienne en premier\n".($lines ?: '(rien encore)')."\n"
@@ -313,21 +316,40 @@ class Assistant
             return; // already asked
         }
         $id = self::tellOwner("Question sur {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$question\n\nRépondez à ce message, ou commencez par #{$lead->id} : je m’en sers pour lui répondre. En attendant, je continue la conversation. « #{$lead->id} stop » pour la reprendre vous-même.");
-        if (! $id) {
-            self::pause($lead, 'ma question n’a pas pu partir sur votre numéro personnel : '.$question);
-
-            return;
+        if ($id) {
+            Cache::put("assistant.asked.$id", $lead->id, now()->addDays(30)); // a reply to any of its questions finds the lead
+        } else { // still waiting on the admin pages, and it carries on meanwhile
+            $lead->activities()->create(['type' => 'note', 'body' => WhatsAppController::FAILED.'ma question n’a pas pu partir sur votre numéro personnel : '.$question, 'happened_at' => now()]);
         }
-        Cache::put("assistant.asked.$id", $lead->id, now()->addDays(30)); // a reply to any of its questions finds the lead
-        $lead->update(['assistant_question' => trim($lead->assistant_question."\n".$question), 'assistant_question_id' => $id, 'assistant_asked_at' => now()]);
+        $lead->update(['assistant_question' => trim($lead->assistant_question."\n".$question), 'assistant_question_id' => $id ?? $lead->assistant_question_id, 'assistant_asked_at' => now()]);
         $lead->activities()->create(['type' => 'note', 'body' => 'Question à Boreil : '.$question, 'happened_at' => now()]);
     }
 
     /** Stops answering this lead and tells the owner what is expected of them. */
     public static function handOver(Lead $lead, string $what, string $summary): void
     {
-        self::pause($lead, $what);
-        self::tellOwner("À vous : {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$what\n\nJe ne réponds plus à ce prospect. Sa fiche : ".route('dashboard.leads.show', $lead));
+        $lead->activities()->create(['type' => 'note', 'body' => 'Passé à Boreil : '.$what, 'happened_at' => now()]);
+        self::tellOwner("À vous : {$lead->company_name} (#{$lead->id}), ".self::who($lead)."\n".($summary ? $summary."\n" : '')."\n$what\n\nJe continue de lui répondre en attendant. « #{$lead->id} stop » pour reprendre la conversation vous-même. Sa fiche : ".route('dashboard.leads.show', $lead));
+    }
+
+    /** The conversation the AI reads: the last 40 messages and notes, oldest first. */
+    public static function recent(Lead $lead): Collection
+    {
+        return $lead->activities()->whereIn('type', ['whatsapp', 'note'])->latest('happened_at')->latest('id')->take(40)->get()->reverse();
+    }
+
+    /** Whether the assistant handed the lead to the owner and the owner has not written or answered since. */
+    public static function handedOver(Collection $activities): bool
+    {
+        $last = $activities->last(fn (Activity $a) => preg_match('/^(Passé à Boreil : |Envoyé : |Envoyé par vous : |Réponse de Boreil : )/u', $a->body));
+
+        return $last !== null && str_starts_with($last->body, 'Passé à Boreil : ');
+    }
+
+    /** Typing time shown before a message: short, so a whole turn stays well within the minute. */
+    private static function typing(string $text): int
+    {
+        return min(5000, max(1500, mb_strlen($text) * 35));
     }
 
     /** Adds labels to the lead and says so in its journal. */
@@ -398,7 +420,7 @@ class Assistant
             return "Noté dans la conversation de {$lead->company_name} (#{$lead->id}). Je ne lui réponds pas en ce moment : rallumez-moi pour lui sur la page Conversations si vous voulez que je m’en serve.";
         }
         $last = (int) $lead->activities()->where('type', 'whatsapp')->where('body', 'like', 'Reçu : %')->max('id');
-        AssistantReply::dispatch($lead->id, $last, true)->delay(self::slot(now()->addSeconds(random_int(20, 60))));
+        AssistantReply::dispatch($lead->id, $last, true)->delay(self::slot(now()->addSeconds(random_int(5, 15))));
 
         return "Merci, je m’en sers pour répondre à {$lead->company_name} (#{$lead->id}).";
     }
@@ -433,10 +455,7 @@ class Assistant
             return;
         }
         $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par vous : '.$text, 'happened_at' => now()]);
-        $lead->update(['last_contact_date' => now()]);
-        if ($lead->assistant) {
-            self::pause($lead, 'vous avez écrit vous-même au prospect.');
-        }
+        $lead->update(['last_contact_date' => now()]); // the assistant carries on: only « #id stop » or its switch stops it
     }
 
     /** Writes to the owner's personal number (and their phone's notifications); returns the WhatsApp message id. */
@@ -461,7 +480,7 @@ class Assistant
     public static function failed(Lead $lead, string $reason): void
     {
         $lead->activities()->create(['type' => 'note', 'body' => WhatsAppController::FAILED.$reason, 'happened_at' => now()]);
-        self::handOver($lead, 'Je n’ai pas pu lui répondre : '.$reason, '');
+        self::tellOwner("Je n’ai pas pu répondre à {$lead->company_name} (#{$lead->id}) : $reason\n\nJe réessaie à son prochain message. « #{$lead->id} stop » pour reprendre la conversation vous-même.");
     }
 
     private static function who(Lead $lead): string

@@ -16,6 +16,7 @@
             'Envoyé : ' => ['out', 'Vous'],
             'Question à Boreil : ' => ['note', 'L’IA vous a demandé : '],
             'Réponse de Boreil : ' => ['note', 'Vous avez répondu : '],
+            'Passé à Boreil : ' => ['note', 'L’IA vous a passé la main : '],
             'Assistant en pause : ' => ['note', 'L’IA ne répond plus : '],
             'Étiquettes ajoutées par l’assistant : ' => ['note', 'Étiquettes ajoutées : '],
             App\Http\Controllers\WhatsAppController::FAILED => ['failed', 'Non envoyé : '],
@@ -130,7 +131,7 @@
                         @csrf
                         <div class="flex-grow-1">
                             <label for="reply" class="visually-hidden">Votre message</label>
-                            <textarea class="form-control @error('wa_text') is-invalid @enderror" id="reply" name="wa_text" rows="2" maxlength="4000" placeholder="Écrire vous-même{{ $current->assistant ? ' (l’IA s’arrête pour cette conversation)' : '' }}" required>{{ old('wa_text') }}</textarea>
+                            <textarea class="form-control @error('wa_text') is-invalid @enderror" id="reply" name="wa_text" rows="2" maxlength="4000" placeholder="Écrire vous-même" required>{{ old('wa_text') }}</textarea>
                             @error('wa_text')<div class="invalid-feedback">{{ $message }}</div>@enderror
                         </div>
                         <button type="submit" class="btn btn-primary"><i class="bi bi-send" aria-hidden="true"></i>Envoyer</button>

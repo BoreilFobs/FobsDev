@@ -194,6 +194,10 @@ class Prospection
         }
 
         $activity = $lead->activities()->create(['type' => 'whatsapp', 'body' => $body, 'happened_at' => $at]);
+        $lid = collect(self::jids($data))->first(fn ($j) => str_ends_with($j, '@lid'));
+        if ($lid) { // where "typing…" shows for them
+            Cache::forever("whatsapp.lid.{$lead->id}", $lid);
+        }
         if (isset($data['key']['id'])) { // read (blue ticks) when the assistant answers
             $unread = [...Cache::get("whatsapp.unread.{$lead->id}", []), ['remoteJid' => "$phone@s.whatsapp.net", 'fromMe' => false, 'id' => $data['key']['id']]];
             Cache::put("whatsapp.unread.{$lead->id}", array_slice($unread, -20), now()->addWeek());

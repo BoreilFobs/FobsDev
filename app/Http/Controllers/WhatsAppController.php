@@ -110,7 +110,7 @@ class WhatsAppController extends Controller
 
     /** The "Assistant" card: on or off, the owner's personal number, the gentle first message. */
     /** Notes the conversation page shows between the messages: what the assistant asked, was told, did. */
-    public const THREAD_NOTES = ['Question à Boreil : ', 'Réponse de Boreil : ', 'Assistant en pause : ', 'Étiquettes ajoutées par l’assistant : ', self::FAILED];
+    public const THREAD_NOTES = ['Question à Boreil : ', 'Réponse de Boreil : ', 'Passé à Boreil : ', 'Assistant en pause : ', 'Étiquettes ajoutées par l’assistant : ', self::FAILED];
 
     /**
      * Every WhatsApp conversation, latest first, with who answers it: the assistant, the owner, or the assistant
@@ -265,9 +265,6 @@ class WhatsAppController extends Controller
             Prospection::send($lead, $data['wa_text'], $data['follow_up_on'] ?? null);
         } catch (RuntimeException $e) {
             return back()->withErrors(['wa_text' => $e->getMessage()])->withInput();
-        }
-        if ($lead->assistant) {
-            Assistant::pause($lead, 'vous avez écrit vous-même au prospect.'); // as when the owner writes from the phone
         }
 
         return back()->with('success', 'Message envoyé sur WhatsApp.');

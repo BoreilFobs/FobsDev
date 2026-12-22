@@ -19,6 +19,8 @@ class AssistantReply implements ShouldQueue
 
     public bool $owner = false; // declared with its default, not promoted: replies queued before it existed still read false
 
+    public bool $retry = false;
+
     public function __construct(public int $leadId, public int $after, bool $owner = false)
     {
         $this->owner = $owner;
@@ -38,9 +40,18 @@ class AssistantReply implements ShouldQueue
 
             return;
         }
+        $before = (int) $lead->activities()->max('id');
         try {
             Assistant::reply($lead, $this->owner ? Assistant::AFTER_OWNER : '');
         } catch (Throwable $e) {
+            $sentSome = $lead->activities()->where('id', '>', $before)->where('body', 'like', 'Envoyé par l’assistant : %')->exists();
+            if (! $this->retry && ! $sentSome) { // nothing went out (the AI or the phone hiccuped): once more, a few seconds later
+                $again = new self($this->leadId, $this->after, $this->owner);
+                $again->retry = true;
+                dispatch($again->delay(now()->addSeconds(15)));
+
+                return;
+            }
             Assistant::failed($lead, $e->getMessage());
         }
     }

@@ -212,7 +212,8 @@ class WhatsApp
      * Sends now, after showing "typing…" for $typing milliseconds, and returns the message's WhatsApp id.
      * Every failure is a RuntimeException whose message says what happened and what to do.
      */
-    public static function send(?string $phone, string $text, int $typing = 1200): ?string
+    /** $chat: the address the person writes from, when it is a private id (…@lid): "typing…" only shows there. */
+    public static function send(?string $phone, string $text, int $typing = 1200, ?string $chat = null): ?string
     {
         if (blank($phone)) {
             throw new RuntimeException('Ce prospect n’a pas de numéro de téléphone : ajoutez-le sur sa fiche.');
@@ -225,9 +226,10 @@ class WhatsApp
         if ($status['state'] !== 'open') {
             throw new RuntimeException('Le téléphone n’est pas relié à fobs.dev : reliez-le sur la page Prospection WhatsApp, puis renvoyez.');
         }
+        $typed = $chat && $typing > 0 && rescue(fn () => self::api(20)->post('/chat/sendPresence/'.self::instance(), ['number' => $chat, 'presence' => 'composing', 'delay' => $typing])->successful(), false, false);
         foreach (self::candidates($number) as $try) {
             try {
-                $res = self::api(40)->post('/message/sendText/'.self::instance(), ['number' => $try, 'text' => $text, 'delay' => $typing]);
+                $res = self::api(40)->post('/message/sendText/'.self::instance(), ['number' => $try, 'text' => $text, 'delay' => $typed ? 0 : $typing]);
             } catch (ConnectionException) {
                 throw new RuntimeException('L’API WhatsApp n’a pas répondu en 40 secondes. Le message est peut-être parti : regardez dans WhatsApp avant de le renvoyer.');
             }
