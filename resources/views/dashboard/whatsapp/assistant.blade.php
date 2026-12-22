@@ -39,6 +39,12 @@
                             <label class="form-check-label" for="as-ads">Répondre aux nouveaux contacts de la publicité Facebook</label>
                         </div>
                         <p class="form-text m-0">Ils deviennent des prospects dans tous les cas. Sur la fiche d’un prospect, vous l’arrêtez ou le relancez pour lui seul.</p>
+                        <div class="form-check form-switch m-0 mt-1">
+                            <input type="hidden" name="others" value="0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="as-others" name="others" value="1" @checked(old('others', App\Services\Assistant::forOthers() ? '1' : '0') === '1')>
+                            <label class="form-check-label" for="as-others">Répondre aux autres nouveaux contacts</label>
+                        </div>
+                        <p class="form-text m-0">Ceux qui écrivent au numéro sans passer par la publicité : le bouton WhatsApp du site, un numéro partagé. Sauf les personnes à qui vous avez déjà écrit depuis ce numéro, et les groupes.</p>
                         <p class="form-label h6 mb-0 mt-2" id="as-hours">Heures de réponse, heure du Cameroun</p>
                         <div class="d-flex align-items-center gap-2" role="group" aria-labelledby="as-hours">
                             <label for="as-opens">De</label>
@@ -97,7 +103,7 @@
                     <ul class="list-unstyled card-body d-grid gap-3 mb-0">
                         @foreach($waiting as $w)
                             <li>
-                                <a href="{{ route('dashboard.leads.show', $w) }}" class="fw-semibold">{{ $w->company_name }}</a>
+                                <a href="{{ route('dashboard.conversations', ['lead' => $w->id]) }}" class="fw-semibold">{{ $w->company_name }}</a>
                                 <span class="text-muted small">{{ $w->assistant_asked_at?->diffForHumans() }}</span>
                                 <p class="mb-0">{{ $w->assistant_question }}</p>
                             </li>
@@ -110,6 +116,7 @@
             <section class="card">
                 <div class="card-header">
                     <h5><i class="bi bi-chat-dots" aria-hidden="true"></i>Il répond à</h5>
+                    <a href="{{ route('dashboard.conversations') }}" class="btn btn-sm btn-outline-secondary ms-auto">Voir les conversations</a>
                     @if($answering->isNotEmpty())<span class="badge bg-secondary">{{ $answering->count() }}</span>@endif
                 </div>
                 @if($answering->isEmpty())
@@ -119,7 +126,7 @@
                         @foreach($answering as $l)
                             <li class="d-flex align-items-start justify-content-between gap-2">
                                 <div>
-                                    <a href="{{ route('dashboard.leads.show', $l) }}" class="fw-semibold">{{ $l->company_name }}</a>
+                                    <a href="{{ route('dashboard.conversations', ['lead' => $l->id]) }}" class="fw-semibold">{{ $l->company_name }}</a>
                                     @if($l->tags)<div class="chips mt-1">@foreach($l->tags as $tag)<span class="badge bg-secondary">{{ $tag }}</span>@endforeach</div>@endif
                                 </div>
                                 <form action="{{ route('dashboard.leads.assistant', $l) }}" method="POST">

@@ -284,6 +284,31 @@ a.stat:hover { border-color: var(--line-strong); color: var(--text); }
 .tag button { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--text-3); }
 .tag button:hover { background: var(--hover); color: var(--text); }
 .tag a:focus-visible, .tag button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Conversations: the list, and one thread as chat bubbles */
+.convo-list { max-height: max(360px, calc(100svh - 260px)); overflow-y: auto; }
+.convo-item { display: grid; gap: 0.25rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.convo-item:hover { background: var(--hover); color: var(--text); }
+.convo-item.active { background: var(--accent-soft); }
+.convo-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.convo-top { display: flex; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.convo-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.convo-top time, .convo-last { color: var(--text-3); font-size: 0.85rem; }
+.convo-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.convo-item .badge { justify-self: start; }
+.convo-head { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.convo-head > div { min-width: 0; }
+.convo-head h5 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0; font-size: 1rem; font-weight: 600; }
+.convo-meta { margin: 0.15rem 0 0; color: var(--text-3); font-size: 0.85rem; }
+.chat { display: flex; flex-direction: column; gap: 0.5rem; min-height: 240px; padding: 1rem; }
+/* on a wide screen the thread scrolls inside its card so the reply box stays on screen; on a phone the page scrolls */
+@media (min-width: 992px) { .chat { max-height: max(300px, calc(100svh - 570px)); overflow-y: auto; } }
+.msg { align-self: flex-start; max-width: min(80%, 560px); padding: 0.5rem 0.75rem; border-radius: 10px; background: var(--surface-3); color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+.msg.out { align-self: flex-end; background: var(--accent-soft); }
+.msg small { display: block; margin-top: 0.2rem; color: var(--text-3); font-size: 0.75rem; }
+.msg.out small { text-align: right; }
+.chat-day, .chat-note { align-self: center; max-width: 90%; margin: 0.25rem 0; color: var(--text-3); font-size: 0.8rem; text-align: center; }
+.chat-note.is-failed { color: var(--danger-text); }
 @media (max-width: 575.98px) {
   .stats { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
   .stat { padding: 0.8rem 0.9rem; }

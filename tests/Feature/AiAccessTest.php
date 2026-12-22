@@ -233,14 +233,23 @@ class AiAccessTest extends TestCase
         [, $updated] = $this->tool('update_lead', ['id' => $added['added']['id'], 'tags' => []]);
         $this->assertArrayNotHasKey('tags', $updated['updated']);
 
-        [$error, $settings] = $this->tool('update_whatsapp_assistant', ['ads' => false, 'opens' => 9, 'closes' => 19, 'notes' => 'Pas de logos.', 'labels' => ['Chaud', 'Froid']]);
+        [$error, $settings] = $this->tool('update_whatsapp_assistant', ['ads' => false, 'others' => false, 'opens' => 9, 'closes' => 19, 'notes' => 'Pas de logos.', 'labels' => ['Chaud', 'Froid']]);
         $this->assertFalse($error);
         $this->assertFalse($settings['answers_ad_contacts']);
+        $this->assertFalse($settings['answers_other_new_contacts']);
         $this->assertSame('from 9:00 to 19:00 Cameroon time', $settings['hours']);
         $this->assertSame(['Chaud', 'Froid'], $settings['labels']);
         $this->assertSame('Pas de logos.', $settings['notes']);
         [$error] = $this->tool('update_whatsapp_assistant', ['opens' => 20]);
         $this->assertTrue($error); // after the closing hour
+
+        // the conversations, latest first, with who answers
+        $wou = Lead::where('company_name', 'Chez Wou')->sole();
+        $wou->update(['assistant' => true]);
+        $wou->activities()->create(['type' => 'whatsapp', 'body' => 'Reçu : Bonjour', 'happened_at' => now()]);
+        Lead::where('company_name', 'Pressing Royal')->sole()->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé : Bonjour', 'happened_at' => now()->subHour()]);
+        [, $status] = $this->tool('whatsapp_status');
+        $this->assertSame([['Chez Wou', 'assistant'], ['Pressing Royal', 'owner']], collect($status['conversations'])->map(fn ($c) => [$c['name'], $c['answered_by']])->all());
     }
 
     public function test_a_revoked_key_stops_working(): void

@@ -175,7 +175,7 @@ class McpTools
             'update_lead' => ['Change a lead: its step (status), priority, follow-up date, contact details, notes. To record a call or message, use log_exchange.', $obj(['id' => $int] + $this->leadProps(), ['id']),
                 fn ($a) => $this->saveLead(Lead::findOrFail($this->check($a, ['id' => 'required|integer'])['id']), $a), 'change'],
 
-            'whatsapp_status' => ['The WhatsApp prospection line: whether the owner’s phone is linked, messages waiting to be sent, each sector’s first message, whether AI drafting is on, and the leads still to contact (phone number, step "not_touched" or "analyzed").', $obj([]), fn () => $this->whatsappStatus(), 'read'],
+            'whatsapp_status' => ['The WhatsApp prospection line: whether the owner’s phone is linked, messages waiting to be sent, each sector’s first message, whether AI drafting is on, the latest WhatsApp conversations with who answers each (the assistant, the assistant waiting on the owner, or the owner; read one with get type lead, its journal), and the leads still to contact (phone number, step "not_touched" or "analyzed").', $obj([]), fn () => $this->whatsappStatus(), 'read'],
 
             'send_whatsapp' => ['Send a WhatsApp message to a lead from the owner’s number. It is queued behind any other message, 40 to 90 seconds apart (WhatsApp blocks numbers that write to many strangers at once), then written in the lead’s journal, the lead moves to "Message envoyé" and gets a follow-up 3 days later. Write it in French, short, no emoji, ending with a question; without text the lead’s sector message is used. Replies arrive in the journal by themselves.', $obj([
                 'lead_id' => $int, 'text' => $str + ['description' => '{entreprise} is replaced by the lead’s name'],
@@ -184,6 +184,7 @@ class McpTools
             'update_whatsapp_assistant' => ['Set up the WhatsApp assistant, which carries on conversations in the owner’s name during its hours (Cameroon time) with Facebook ad contacts and leads first written to with the gentle opener, asks the owner on their personal number when it lacks something, and labels leads for follow-up. With lead_id, switch it on or off for that lead only (never for European numbers). Without lead_id, change the general settings; whatsapp_status shows them.', $obj([
                 'lead_id' => $int, 'on' => $bool + ['description' => 'With lead_id: answer this lead or not. Without: automatic answers as a whole'],
                 'ads' => $bool + ['description' => 'Answer new Facebook ad contacts (they become leads either way)'],
+                'others' => $bool + ['description' => 'Answer other new people who write on their own (site button, shared number), except people the owner already wrote to from this number and groups'],
                 'opens' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 23, 'description' => 'Hour it starts answering, Cameroon time'],
                 'closes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 24, 'description' => 'Hour it stops, after opens'],
                 'owner_phone' => $str + ['description' => 'The owner’s personal number, where the assistant asks its questions; not the linked one'],
@@ -596,6 +597,8 @@ class McpTools
             'assistant' => $this->assistantSettings() + [
                 'answering' => Lead::where('assistant', true)->count(),
                 'waiting_on_owner' => Lead::whereNotNull('assistant_question')->get()->map(fn (Lead $l) => ['lead' => "lead:{$l->id}", 'name' => $l->company_name, 'question' => $l->assistant_question])->values()],
+            'conversations' => Lead::inConversation()->take(30)->get()->map(fn (Lead $l) => ['lead' => "lead:{$l->id}", 'name' => $l->company_name,
+                'answered_by' => $l->assistant_question ? 'assistant, waiting on the owner' : ($l->assistant ? 'assistant' : 'owner'), 'last_message_at' => Carbon::parse($l->last_at)->toIso8601String()]),
             'sector_messages' => collect(Prospection::DEFAULTS)->keys()->mapWithKeys(fn ($c) => [$c => Prospection::template($c)]),
             'to_contact' => Lead::whereNotNull('contact_phone')->whereIn('status', [Lead::STATUS_NOT_TOUCHED, Lead::STATUS_ANALYZED])->latest()->take(100)->get()
                 ->filter(fn (Lead $l) => WhatsApp::number($l->contact_phone))->map(fn (Lead $l) => $this->lead($l, true))->values(),
@@ -622,7 +625,7 @@ class McpTools
 
     private function updateWhatsappAssistant(array $a): array
     {
-        $a = $this->check($a, ['lead_id' => 'nullable|integer|exists:leads,id', 'on' => 'nullable|boolean', 'ads' => 'nullable|boolean',
+        $a = $this->check($a, ['lead_id' => 'nullable|integer|exists:leads,id', 'on' => 'nullable|boolean', 'ads' => 'nullable|boolean', 'others' => 'nullable|boolean',
             'opens' => 'nullable|integer|min:0|max:23', 'closes' => 'nullable|integer|min:1|max:24', 'owner_phone' => 'nullable|string|max:30',
             'opener' => 'nullable|string|max:1000', 'notes' => 'nullable|string|max:3000', 'labels' => 'nullable|array|max:30', 'labels.*' => 'string|max:40']);
         if (! empty($a['lead_id'])) {
@@ -659,6 +662,9 @@ class McpTools
         if (isset($a['ads'])) {
             Setting::put('assistant.ads', $a['ads'] ? null : '0');
         }
+        if (isset($a['others'])) {
+            Setting::put('assistant.others', $a['others'] ? null : '0');
+        }
         if (array_key_exists('notes', $a)) {
             Setting::put('assistant.notes', trim((string) $a['notes']) ?: null);
         }
@@ -680,7 +686,7 @@ class McpTools
     {
         [$opens, $closes] = Assistant::hours();
 
-        return ['on' => Assistant::enabled(), 'answers_ad_contacts' => Assistant::forAds(), 'hours' => "from $opens:00 to $closes:00 Cameroon time",
+        return ['on' => Assistant::enabled(), 'answers_ad_contacts' => Assistant::forAds(), 'answers_other_new_contacts' => Assistant::forOthers(), 'hours' => "from $opens:00 to $closes:00 Cameroon time",
             'owner_phone' => Assistant::ownerPhone(), 'opener' => Assistant::opener(), 'notes' => Assistant::notes(), 'labels' => Assistant::tags()];
     }
 

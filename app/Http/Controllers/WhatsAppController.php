@@ -109,6 +109,30 @@ class WhatsAppController extends Controller
     }
 
     /** The "Assistant" card: on or off, the owner's personal number, the gentle first message. */
+    /** Notes the conversation page shows between the messages: what the assistant asked, was told, did. */
+    public const THREAD_NOTES = ['Question à Boreil : ', 'Réponse de Boreil : ', 'Assistant en pause : ', 'Étiquettes ajoutées par l’assistant : ', self::FAILED];
+
+    /**
+     * Every WhatsApp conversation, latest first, with who answers it: the assistant, the owner, or the assistant
+     * waiting on the owner; and one conversation's thread (?lead=ID, else the latest on a wide screen).
+     */
+    public function conversations(Request $request)
+    {
+        $all = Lead::inConversation()->take(300)->get();
+        $state = fn (Lead $l) => $l->assistant_question ? 'attente' : ($l->assistant ? 'ia' : 'vous');
+        $counts = $all->countBy($state);
+        $filter = in_array($request->query('filtre'), ['ia', 'attente', 'vous'], true) ? $request->query('filtre') : null;
+        $leads = $filter ? $all->filter(fn (Lead $l) => $state($l) === $filter)->values() : $all;
+        // shortcut: reads every message of the listed leads to keep each one's latest; a window query if that reaches tens of thousands
+        $lastMessages = Activity::where('subject_type', 'lead')->where('type', 'whatsapp')->whereIn('subject_id', $leads->pluck('id'))->orderBy('happened_at')->orderBy('id')->get(['id', 'subject_id', 'body', 'happened_at'])->keyBy('subject_id');
+        $current = $request->filled('lead') ? Lead::find($request->query('lead')) : $leads->first();
+        $thread = $current ? $current->activities()->where(fn ($q) => $q->where('type', 'whatsapp')
+            ->orWhere(fn ($q) => $q->where('type', 'note')->where(fn ($q) => collect(self::THREAD_NOTES)->each(fn ($n) => $q->orWhere('body', 'like', $n.'%')))))
+            ->reorder('happened_at')->orderBy('id')->get() : collect(); // the relation lists latest first
+
+        return view('dashboard.whatsapp.conversations', compact('leads', 'lastMessages', 'current', 'thread', 'counts', 'filter', 'state') + ['total' => $all->count()]);
+    }
+
     /** The assistant's page: its settings, the questions waiting on the owner, the conversations it carries. */
     public function assistantPage()
     {
@@ -123,6 +147,7 @@ class WhatsAppController extends Controller
         $data = $request->validate([
             'enabled' => 'boolean',
             'ads' => 'boolean',
+            'others' => 'boolean',
             'opens' => 'required|integer|min:0|max:23',
             'closes' => 'required|integer|min:1|max:24|gt:opens',
             'owner_phone' => 'nullable|string|max:30',
@@ -144,6 +169,7 @@ class WhatsAppController extends Controller
         $tags = Assistant::cleanTags(explode("\n", (string) ($data['tags'] ?? '')));
         Setting::put('assistant.enabled', $request->boolean('enabled') ? '1' : null);
         Setting::put('assistant.ads', $request->boolean('ads') ? null : '0');
+        Setting::put('assistant.others', $request->boolean('others') ? null : '0');
         Setting::put('assistant.opens', $data['opens'] == Assistant::OPENS ? null : (string) $data['opens']);
         Setting::put('assistant.closes', $data['closes'] == Assistant::CLOSES ? null : (string) $data['closes']);
         Setting::put('assistant.owner_phone', $owner);
@@ -233,6 +259,9 @@ class WhatsAppController extends Controller
         } catch (RuntimeException $e) {
             return back()->withErrors(['wa_text' => $e->getMessage()])->withInput();
         }
+        if ($lead->assistant) {
+            Assistant::pause($lead, 'vous avez écrit vous-même au prospect.'); // as when the owner writes from the phone
+        }
 
         return back()->with('success', 'Message envoyé sur WhatsApp.');
     }
@@ -265,7 +294,11 @@ class WhatsAppController extends Controller
         if ($reply = Prospection::incoming($data)) {
             try {
                 app(FirebaseService::class)->sendToAllAdmins(
-                    $reply['new'] ? 'Nouveau contact de la publicité : '.$reply['lead']->company_name : $reply['lead']->company_name.' a répondu sur WhatsApp',
+                    match ($reply['new']) {
+                        'ad' => 'Nouveau contact de la publicité : '.$reply['lead']->company_name,
+                        'chat' => 'Nouveau contact WhatsApp : '.$reply['lead']->company_name,
+                        default => $reply['lead']->company_name.' a répondu sur WhatsApp',
+                    },
                     Str::limit($reply['text'], 140), ['url' => route('dashboard.leads.show', $reply['lead'])]);
             } catch (Throwable) {
                 // no push key on this machine: the reply is in the journal all the same

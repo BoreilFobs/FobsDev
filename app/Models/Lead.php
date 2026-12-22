@@ -75,6 +75,14 @@ class Lead extends Model
     /**
      * Scope to filter by status
      */
+    /** Leads with a WhatsApp conversation, latest message first; last_at is that message's time. */
+    public function scopeInConversation($query)
+    {
+        $last = Activity::where('subject_type', 'lead')->where('type', 'whatsapp')->selectRaw('subject_id, max(happened_at) as last_at')->groupBy('subject_id');
+
+        return $query->joinSub($last, 'last', 'last.subject_id', '=', 'leads.id')->orderByDesc('last.last_at')->orderByDesc('leads.id')->select('leads.*', 'last.last_at');
+    }
+
     public function scopeByStatus($query, $status)
     {
         return $query->where('status', $status);

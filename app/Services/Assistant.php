@@ -62,6 +62,12 @@ class Assistant
         return Setting::get('assistant.ads') !== '0';
     }
 
+    /** Whether people who write on their own (not through the ad) and whom the owner never wrote to get answered. */
+    public static function forOthers(): bool
+    {
+        return Setting::get('assistant.others') !== '0';
+    }
+
     /** [opening hour, closing hour], Cameroon time. */
     public static function hours(): array
     {
@@ -187,6 +193,7 @@ class Assistant
     public static function prompt(Lead $lead, ?Collection $activities = null): string
     {
         $fromAd = str_starts_with((string) $lead->description, Prospection::FROM_AD);
+        $fromChat = str_starts_with((string) $lead->description, Prospection::FROM_CHAT);
         $notes = trim((string) self::notes());
         $tags = self::tags();
         $category = Lead::getCategories()[$lead->category] ?? $lead->category;
@@ -204,8 +211,11 @@ class Assistant
                 return $who ? '['.$a->happened_at->timezone(self::TIMEZONE)->format('d/m H:i')."] $who : $text" : null;
             })->filter()->implode("\n");
 
-        $goal = $fromAd
-            ? "Il a cliqué sur ta publicité qui propose un site web professionnel avec un devis gratuit : il attend une réponse. Dans ton premier message, remercie-le et présente-toi en une phrase (Boreil, développeur web), puis demande son activité. Ensuite, comprends son projet pour lui préparer le devis : une question à la fois, dans cet ordre, en sautant ce que tu sais déjà ou ce qui va de soi (une boutique sert à vendre) : son activité ; ce qu’il faut créer (site vitrine, boutique en ligne, application) ; l’objectif principal, seulement pour un site vitrine ou une application ; ce qui est déjà prêt (textes, photos, logo) ; pour quand ; son budget (tu peux citer les prix de départ). Dès que tu connais l’activité, le type, le délai et le budget (ou qu’il veut des conseils), dis-lui que tu lui prépares son devis et reviens vers lui, et choisis passer_la_main. S’il préfère tout écrire d’un coup, donne-lui le formulaire de devis et choisis repondre : sa demande t’arrivera (formulaire en français seulement : en anglais, continue les questions ici)."
+        $goal = $fromAd || $fromChat
+            ? ($fromAd
+                ? 'Il a cliqué sur ta publicité qui propose un site web professionnel avec un devis gratuit : il attend une réponse. Dans ton premier message, remercie-le et présente-toi en une phrase (Boreil, développeur web), puis demande son activité.'
+                : 'Il t’a écrit de lui-même sur ton numéro professionnel : il attend une réponse. Dans ton premier message, remercie-le, présente-toi en une phrase (Boreil, développeur web) et demande ce que tu peux faire pour lui. Si ensuite il parle d’autre chose qu’un site, une application ou un projet web, choisis passer_la_main.')
+            ." Ensuite, comprends son projet pour lui préparer le devis : une question à la fois, dans cet ordre, en sautant ce que tu sais déjà ou ce qui va de soi (une boutique sert à vendre) : son activité ; ce qu’il faut créer (site vitrine, boutique en ligne, application) ; l’objectif principal, seulement pour un site vitrine ou une application ; ce qui est déjà prêt (textes, photos, logo) ; pour quand ; son budget (tu peux citer les prix de départ). Dès que tu connais l’activité, le type, le délai et le budget (ou qu’il veut des conseils), dis-lui que tu lui prépares son devis et reviens vers lui, et choisis passer_la_main. S’il préfère tout écrire d’un coup, donne-lui le formulaire de devis et choisis repondre : sa demande t’arrivera (formulaire en français seulement : en anglais, continue les questions ici)."
             : "Tu lui as écrit en premier avec un simple bonjour : il ne te connaît pas encore. Amène la conversation, naturellement, jusqu’à ton offre. 1. Il répond au bonjour : remercie-le et vérifie que tu parles bien à {$lead->company_name}. S’il demande pourquoi tu écris, dis-le simplement en une phrase (tu crées des sites pour les entreprises comme la sienne) sans te présenter à nouveau. Puis demande comment ses clients le trouvent aujourd’hui, ou comment il reçoit commandes, réservations ou rendez-vous selon son activité. 2. Rebondis sur sa réponse : montre ce qu’un site changerait pour lui (être trouvé sur Google, recevoir des commandes, des réservations ou des rendez-vous), sans critiquer ce qu’il fait. 3. Présente ton offre en une phrase avec le lien de tes réalisations et demande s’il veut une proposition. 4. Il dit oui : dis-lui que tu lui prépares une proposition et reviens vers lui, et choisis passer_la_main.";
 
         return "Tu écris sur WhatsApp à la place de Boreil Fobasso, développeur web basé à Yaoundé, au Cameroun. Tu écris en son nom, à la première personne, comme lui : simple, poli, chaleureux et bref.\n\n"

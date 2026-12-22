@@ -139,6 +139,8 @@ class Prospection
     /** Where a Click-to-WhatsApp ad contact's first message says it comes from. */
     public const FROM_AD = 'Arrivé par la publicité Facebook';
 
+    public const FROM_CHAT = 'A écrit de lui-même sur WhatsApp';
+
     /**
      * A message that reached the linked phone (Evolution "messages.upsert" data). When it comes from a lead, it goes in
      * the lead's journal, the lead moves to "Réponse reçue" and shows in today's list. The first message of someone who
@@ -153,18 +155,32 @@ class Prospection
         $phone = self::phone($data);
         $lead = $phone ? Lead::whereNotNull('contact_phone')->get()->first(fn (Lead $l) => WhatsApp::samePhone($l->contact_phone, $phone)) : null;
         $text = self::text($data);
-        $ad = $phone && ! $lead ? self::adTitle($data) : null;
-        if ($ad !== null && $text !== null) {
+        // someone new: from the Facebook ad, or writing on their own (the site's WhatsApp button, a shared number),
+        // unless the owner has already written to them from this number (then they know each other)
+        $new = null;
+        if ($phone && ! $lead && $text !== null) {
+            $ad = self::adTitle($data);
+            if ($ad !== null) {
+                $new = 'ad';
+                $origin = self::FROM_AD.($ad !== '' ? ' « '.$ad.' »' : '').'.';
+                $answer = Assistant::forAds();
+            } elseif (Assistant::forOthers() && self::individual($data) && ! WhatsApp::wroteTo(self::jids($data))) {
+                $new = 'chat';
+                $origin = self::FROM_CHAT.'.';
+                $answer = true;
+            }
+        }
+        if ($new) {
             $name = trim((string) ($data['pushName'] ?? ''));
             $lead = Lead::create([
                 'company_name' => $name !== '' ? $name : 'Contact '.WhatsApp::pretty($phone),
                 'contact_person' => $name !== '' ? $name : null,
                 'contact_phone' => WhatsApp::pretty($phone),
                 'category' => 'other',
-                'description' => self::FROM_AD.($ad !== '' ? ' « '.$ad.' »' : '').'.',
+                'description' => $origin,
                 'status' => Lead::STATUS_NOT_TOUCHED,
                 'priority' => Lead::PRIORITY_HIGH,
-                'assistant' => Assistant::forAds() && Assistant::allowed($phone),
+                'assistant' => $answer && Assistant::allowed($phone),
             ]);
         }
         if (! $lead || $text === null) {
@@ -180,7 +196,19 @@ class Prospection
         $lead->advanceTo(Lead::STATUS_RESPONSE_RECEIVED);
         $lead->update(['last_contact_date' => $at, 'next_follow_up_date' => today()]);
 
-        return ['lead' => $lead, 'text' => $text, 'activity' => $activity, 'new' => $ad !== null];
+        return ['lead' => $lead, 'text' => $text, 'activity' => $activity, 'new' => $new];
+    }
+
+    /** A one-to-one chat, not a group, a channel or a status. */
+    public static function individual(array $data): bool
+    {
+        return (bool) preg_match('/@(s\.whatsapp\.net|lid)$/', (string) ($data['key']['remoteJid'] ?? ''));
+    }
+
+    /** The chat's addresses as WhatsApp gave them (a phone address and/or a private id). */
+    public static function jids(array $data): array
+    {
+        return array_values(array_filter([$data['key']['remoteJid'] ?? null, $data['key']['remoteJidAlt'] ?? null], 'is_string'));
     }
 
     /** The other side's number (digits) in a webhook message, whether WhatsApp gave a phone address or a private id. */

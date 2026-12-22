@@ -96,6 +96,7 @@ Route::middleware(['auth'])->prefix('dashboard')->group(function () {
     Route::delete('/whatsapp/telephone', [App\Http\Controllers\WhatsAppController::class, 'unlink'])->name('dashboard.whatsapp.unlink');
     Route::put('/whatsapp/modeles/{category}', [App\Http\Controllers\WhatsAppController::class, 'template'])->name('dashboard.whatsapp.template');
     Route::post('/whatsapp/envois', [App\Http\Controllers\WhatsAppController::class, 'batch'])->name('dashboard.whatsapp.batch');
+    Route::get('/conversations', [App\Http\Controllers\WhatsAppController::class, 'conversations'])->name('dashboard.conversations');
     Route::get('/assistant', [App\Http\Controllers\WhatsAppController::class, 'assistantPage'])->name('dashboard.assistant');
     Route::put('/assistant', [App\Http\Controllers\WhatsAppController::class, 'assistant'])->name('dashboard.assistant.update');
     Route::patch('/leads/{lead}/assistant', [App\Http\Controllers\WhatsAppController::class, 'assistantLead'])->name('dashboard.leads.assistant');

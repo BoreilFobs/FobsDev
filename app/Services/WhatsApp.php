@@ -105,6 +105,20 @@ class WhatsApp
         Cache::forget('whatsapp.linked');
     }
 
+    /** Whether the linked number has ever written in this chat. When WhatsApp cannot tell, it answers yes: better quiet than wrong. */
+    public static function wroteTo(array $jids): bool
+    {
+        foreach ($jids as $jid) {
+            $res = rescue(fn () => self::api(10)->post('/chat/findMessages/'.self::instance(), ['where' => ['key' => ['remoteJid' => $jid, 'fromMe' => true]], 'limit' => 1]), null, false);
+            $total = $res?->successful() ? $res->json('messages.total') : null;
+            if (! is_int($total) || $total > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Words every "no account" error contains, so the pages can pick those out. */
     public const NO_ACCOUNT = 'n’a pas de compte WhatsApp';
 

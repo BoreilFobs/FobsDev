@@ -134,6 +134,7 @@
                     @if($waiting->isNotEmpty())
                         <p class="mb-0"><a href="{{ route('dashboard.assistant') }}">{{ $waiting->count() > 1 ? $waiting->count().' questions attendent votre réponse' : 'Une question attend votre réponse' }}</a></p>
                     @endif
+                    <a href="{{ route('dashboard.conversations') }}" class="btn btn-outline-secondary"><i class="bi bi-chat-left-text" aria-hidden="true"></i>Voir les conversations</a>
                     <a href="{{ route('dashboard.assistant') }}" class="btn btn-outline-secondary"><i class="bi bi-sliders" aria-hidden="true"></i>Régler l’assistant</a>
                 </div>
             </section>

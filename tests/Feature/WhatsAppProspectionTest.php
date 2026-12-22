@@ -100,6 +100,7 @@ class WhatsAppProspectionTest extends TestCase
     {
         $lead = $this->lead(['status' => Lead::STATUS_EMAIL_SENT, 'contact_phone' => '+237 677 00 00 05']);
         $other = $this->lead(['company_name' => 'Hôtel Sawa', 'category' => 'hotel', 'contact_phone' => '699000001']);
+        Http::fake(['evo.test/chat/findMessages/*' => Http::response(['messages' => ['total' => 3, 'records' => []]])]); // the owner already writes to that private number
         $url = route('whatsapp.webhook', WhatsApp::webhookToken());
         $message = fn (string $jid, string $text, bool $fromMe = false, array $key = []) => ['event' => 'messages.upsert', 'instance' => 'FobsDev',
             'data' => ['key' => ['remoteJid' => $jid, 'fromMe' => $fromMe, 'id' => uniqid()] + $key, 'message' => ['conversation' => $text], 'messageTimestamp' => now()->timestamp]];

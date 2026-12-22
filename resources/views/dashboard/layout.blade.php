@@ -31,7 +31,8 @@
             ['group' => 'Clients', 'items' => [
                 ['route' => 'dashboard.leads.index', 'match' => 'dashboard.leads.*', 'icon' => 'crosshair', 'label' => 'Prospects'],
                 ['route' => 'dashboard.whatsapp', 'match' => 'dashboard.whatsapp*', 'icon' => 'whatsapp', 'label' => 'Prospection WhatsApp'],
-                ['route' => 'dashboard.assistant', 'match' => 'dashboard.assistant*', 'icon' => 'chat-dots', 'label' => 'Assistant IA', 'count' => $navCounts['assistant'], 'hint' => 'questions pour vous'],
+                ['route' => 'dashboard.conversations', 'match' => 'dashboard.conversations', 'icon' => 'chat-left-text', 'label' => 'Conversations', 'count' => $navCounts['assistant'], 'hint' => 'questions de l’IA pour vous'],
+                ['route' => 'dashboard.assistant', 'match' => 'dashboard.assistant*', 'icon' => 'robot', 'label' => 'Assistant IA'],
                 ['route' => 'dashboard.quotes.index', 'match' => 'dashboard.quotes.*', 'icon' => 'file-earmark-text', 'label' => 'Devis', 'count' => $navCounts['quotes'], 'hint' => 'nouveaux'],
                 ['route' => 'dashboard.contacts.index', 'match' => 'dashboard.contacts.*', 'icon' => 'envelope', 'label' => 'Messages', 'count' => $navCounts['contacts'], 'hint' => 'non lus'],
                 ['route' => 'dashboard.projects.index', 'match' => ['dashboard.projects.*', 'dashboard.payments.*'], 'icon' => 'briefcase', 'label' => 'Projets'],
@@ -44,7 +45,7 @@
             ]],
             ['group' => 'Réglages', 'items' => [
                 ['route' => 'dashboard.notifications', 'match' => 'dashboard.notifications', 'icon' => 'bell', 'label' => 'Notifications'],
-                ['route' => 'dashboard.ai', 'match' => 'dashboard.ai*', 'icon' => 'robot', 'label' => 'Accès IA'],
+                ['route' => 'dashboard.ai', 'match' => 'dashboard.ai*', 'icon' => 'key', 'label' => 'Accès IA'],
             ]],
         ];
         $user = auth()->user();
@@ -120,7 +121,7 @@
     </div>
 
     {{-- Live WhatsApp sends: on the WhatsApp page, and anywhere else while messages are queued --}}
-    @php($waPage = request()->routeIs('dashboard.whatsapp'))
+    @php($waPage = request()->routeIs('dashboard.whatsapp', 'dashboard.conversations'))
     @if(App\Services\WhatsApp::configured() && ($waPage || App\Services\Prospection::pending()['count']))
         <div hidden data-wa-live="{{ route('dashboard.whatsapp.live') }}" data-last="{{ session('wa_since') ?? App\Http\Controllers\WhatsAppController::exchanges()->max('id') ?? 0 }}" data-state="{{ App\Services\WhatsApp::status()['state'] }}" @if($waPage) data-always @endif></div>
     @endif

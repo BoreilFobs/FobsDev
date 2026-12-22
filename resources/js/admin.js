@@ -128,6 +128,14 @@ function whatsappWait() {
  * WhatsApp sends as they happen: each message that leaves, fails or gets a reply shows as a notice
  * (failures stay until clicked), the queue count follows, and on the WhatsApp page the lists update.
  */
+/** A conversation opens on its latest message: its own scroll on a wide screen; on a phone, once, the page's down to the reply box. */
+function chatToEnd(page = false) {
+  $$('[data-chat]').forEach((c) => {
+    if (c.scrollHeight > c.clientHeight) c.scrollTop = c.scrollHeight;
+    else if (page && new URLSearchParams(window.location.search).has('lead')) c.closest('.card')?.scrollIntoView({ block: 'end' });
+  });
+}
+
 function whatsappLive() {
   const el = $('[data-wa-live]');
   if (!el) return;
@@ -143,6 +151,7 @@ function whatsappLive() {
     url.searchParams.delete('lier'); url.searchParams.delete('numero'); // never start linking again from here
     const doc = new DOMParser().parseFromString(await (await fetch(url)).text(), 'text/html');
     ids.forEach((id) => { const fresh = doc.getElementById(id); if (fresh) document.getElementById(id)?.replaceWith(fresh); });
+    chatToEnd();
   };
   const tick = async () => {
     if (document.hidden) { setTimeout(tick, 5000); return; }
@@ -168,7 +177,7 @@ function whatsappLive() {
         if (count) count.textContent = $$('input[name="lead_ids[]"]').length;
       });
       if (data.state !== el.dataset.state && !$('[data-wa-wait]')) { window.location.reload(); return; }
-      if (data.events.length) refresh(['echanges']).catch(() => {});
+      if (data.events.length) refresh(['echanges', 'conversations-list', 'conversation-thread']).catch(() => {});
     } else if (!data.pending.count && !data.events.length) {
       return; // elsewhere, stop once everything has left
     }
@@ -303,6 +312,7 @@ charts();
 checkLists();
 whatsappWait();
 whatsappLive();
+chatToEnd(true);
 autosubmit();
 copyButtons();
 portfolioForm();
