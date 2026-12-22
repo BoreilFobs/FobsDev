@@ -7,6 +7,7 @@ use App\Models\Activity;
 use App\Models\Lead;
 use App\Models\Setting;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -193,6 +194,10 @@ class Prospection
         }
 
         $activity = $lead->activities()->create(['type' => 'whatsapp', 'body' => $body, 'happened_at' => $at]);
+        if (isset($data['key']['id'])) { // read (blue ticks) when the assistant answers
+            $unread = [...Cache::get("whatsapp.unread.{$lead->id}", []), ['remoteJid' => "$phone@s.whatsapp.net", 'fromMe' => false, 'id' => $data['key']['id']]];
+            Cache::put("whatsapp.unread.{$lead->id}", array_slice($unread, -20), now()->addWeek());
+        }
         $lead->advanceTo(Lead::STATUS_RESPONSE_RECEIVED);
         $lead->update(['last_contact_date' => $at, 'next_follow_up_date' => today()]);
 

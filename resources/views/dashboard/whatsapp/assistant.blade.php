@@ -8,6 +8,7 @@
     $on = App\Services\Assistant::enabled();
     $owner = App\Services\Assistant::ownerPhone();
     [$opens, $closes] = App\Services\Assistant::hours();
+    $followUps = App\Services\Assistant::followUps();
     $tags = App\Services\Assistant::tags();
 @endphp
 
@@ -57,7 +58,28 @@
                             </select>
                         </div>
                         @error('closes')<p class="text-danger small m-0">{{ $message }}</p>@enderror
-                        <p class="form-text m-0">En dehors de ces heures, il répond à l’ouverture.</p>
+                        <p class="form-text m-0">En dehors de ces heures, il répond à l’ouverture. Pendant ces heures, le numéro apparaît en ligne : les messages arrivent avec deux coches, et passent en bleu quand il répond.</p>
+                    </fieldset>
+
+                    <fieldset class="d-grid gap-2">
+                        <legend class="form-label h6 mb-1">Relances</legend>
+                        <div class="form-check form-switch m-0">
+                            <input type="hidden" name="followups" value="0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="as-followups" name="followups" value="1" @checked(old('followups', $followUps ? '1' : '0') === '1')>
+                            <label class="form-check-label" for="as-followups">Relancer les prospects qui ne répondent plus</label>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <label for="as-fu-hours">Une première fois après</label>
+                            <select class="form-select w-auto" id="as-fu-hours" name="followup_hours">
+                                @foreach(App\Services\Assistant::FOLLOW_UP_HOURS as $h)<option value="{{ $h }}" @selected((int) old('followup_hours', $followUps[0] ?? 4) === $h)>{{ $h }} h</option>@endforeach
+                            </select>
+                            <label for="as-fu-days">de silence, puis une dernière fois</label>
+                            <select class="form-select w-auto" id="as-fu-days" name="followup_days">
+                                @foreach(App\Services\Assistant::FOLLOW_UP_DAYS as $d)<option value="{{ $d }}" @selected((int) old('followup_days', $followUps[1] ?? 3) === $d)>{{ $d }} jours</option>@endforeach
+                            </select>
+                            <span>plus tard.</span>
+                        </div>
+                        <p class="form-text m-0">Seulement quand c’est lui qui a écrit le dernier message, et pendant ses heures. Il demande en douceur si le prospect a pu y réfléchir, puis s’il est toujours intéressé. Une réponse du prospect, ou un message de vous, annule la relance.</p>
                     </fieldset>
 
                     <div class="d-grid gap-2">

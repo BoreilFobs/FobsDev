@@ -148,6 +148,9 @@ class WhatsAppController extends Controller
             'enabled' => 'boolean',
             'ads' => 'boolean',
             'others' => 'boolean',
+            'followups' => 'boolean',
+            'followup_hours' => ['nullable', Rule::in(Assistant::FOLLOW_UP_HOURS)],
+            'followup_days' => ['nullable', Rule::in(Assistant::FOLLOW_UP_DAYS)],
             'opens' => 'required|integer|min:0|max:23',
             'closes' => 'required|integer|min:1|max:24|gt:opens',
             'owner_phone' => 'nullable|string|max:30',
@@ -170,12 +173,16 @@ class WhatsAppController extends Controller
         Setting::put('assistant.enabled', $request->boolean('enabled') ? '1' : null);
         Setting::put('assistant.ads', $request->boolean('ads') ? null : '0');
         Setting::put('assistant.others', $request->boolean('others') ? null : '0');
+        Setting::put('assistant.followups', $request->boolean('followups') ? null : '0');
+        Setting::put('assistant.followup_hours', in_array((int) ($data['followup_hours'] ?? 4), [0, 4], true) ? null : (string) $data['followup_hours']);
+        Setting::put('assistant.followup_days', in_array((int) ($data['followup_days'] ?? 3), [0, 3], true) ? null : (string) $data['followup_days']);
         Setting::put('assistant.opens', $data['opens'] == Assistant::OPENS ? null : (string) $data['opens']);
         Setting::put('assistant.closes', $data['closes'] == Assistant::CLOSES ? null : (string) $data['closes']);
         Setting::put('assistant.owner_phone', $owner);
         Setting::put('assistant.opener', $opener === '' || $opener === Assistant::OPENER ? null : $opener);
         Setting::put('assistant.notes', trim((string) ($data['notes'] ?? '')) ?: null);
         Setting::put('assistant.tags', $tags === Assistant::TAGS ? null : implode("\n", $tags)); // empty: it labels nothing
+        Assistant::presence(true);
 
         return back()->with('success', $request->boolean('enabled') ? 'Assistant activé : il répond '.Assistant::hoursLabel().', heure du Cameroun.' : 'Réglages enregistrés. L’assistant est désactivé : il ne répond à personne.');
     }

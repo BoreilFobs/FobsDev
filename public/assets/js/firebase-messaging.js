@@ -118,55 +118,7 @@ messaging.onMessage((payload) => {
         };
     }
 
-    // Show in-app toast notification
-    showInAppNotification(notificationTitle, payload.notification.body, payload.data);
 });
-
-// Show in-app notification
-function showInAppNotification(title, body, data) {
-    const notification = document.createElement('div');
-    notification.style.cssText = `
-        position: fixed;
-        top: 20px;
-        right: 20px;
-        max-width: 350px;
-        background: white;
-        border-left: 4px solid #a86d37;
-        border-radius: 8px;
-        box-shadow: 0 4px 15px rgba(0,0,0,0.2);
-        padding: 20px;
-        z-index: 10000;
-        animation: slideIn 0.3s ease-out;
-        cursor: pointer;
-    `;
-    
-    notification.innerHTML = `
-        <div style="display: flex; gap: 12px; align-items: start;">
-            <i class="bi bi-bell-fill" style="font-size: 1.5rem; color: #a86d37;"></i>
-            <div style="flex: 1;">
-                <h6 style="margin: 0 0 8px 0; font-weight: 600; color: #2d2320;">${title}</h6>
-                <p style="margin: 0; font-size: 0.9rem; color: #6c6660;">${body}</p>
-            </div>
-            <button onclick="this.parentElement.parentElement.remove()" 
-                    style="border: none; background: none; font-size: 1.2rem; color: #999; cursor: pointer; padding: 0;">
-                <i class="bi bi-x"></i>
-            </button>
-        </div>
-    `;
-    
-    if (data && data.url) {
-        notification.onclick = function() {
-            window.location.href = data.url;
-        };
-    }
-    
-    document.body.appendChild(notification);
-    
-    setTimeout(() => {
-        notification.style.animation = 'slideOut 0.3s ease-out';
-        setTimeout(() => notification.remove(), 300);
-    }, 5000);
-}
 
 // Auto-request permission when page loads
 document.addEventListener('DOMContentLoaded', function() {

@@ -105,6 +105,23 @@ class WhatsApp
         Cache::forget('whatsapp.linked');
     }
 
+    /**
+     * Shows the linked number online or offline. Offline, WhatsApp shows senders a single grey tick, even once
+     * the assistant has answered; online, their messages arrive with two.
+     */
+    public static function presence(bool $online): bool
+    {
+        return self::configured() && (bool) rescue(fn () => self::api(5)->post('/instance/setPresence/'.self::instance(), ['presence' => $online ? 'available' : 'unavailable'])->successful(), false, false);
+    }
+
+    /** Marks received messages read (blue ticks). Keys: remoteJid (a phone address: Evolution skips private ids), fromMe, id. */
+    public static function read(array $keys): void
+    {
+        if ($keys && self::configured()) {
+            rescue(fn () => self::api(5)->post('/chat/markMessageAsRead/'.self::instance(), ['readMessages' => array_values($keys)]), null, false);
+        }
+    }
+
     /** Whether the linked number has ever written in this chat. When WhatsApp cannot tell, it answers yes: better quiet than wrong. */
     public static function wroteTo(array $jids): bool
     {

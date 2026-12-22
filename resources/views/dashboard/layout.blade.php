@@ -128,7 +128,7 @@
 
     <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.0.0/firebase-messaging-compat.js"></script>
-    <script src="{{ asset('assets/js/firebase-messaging.js') }}"></script>
+    <script src="{{ asset('assets/js/firebase-messaging.js') }}?v={{ filemtime(public_path('assets/js/firebase-messaging.js')) }}"></script>
     @yield('scripts')
     @stack('modals')
 </body>

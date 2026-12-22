@@ -11,6 +11,7 @@
         foreach ([
             'Reçu : ' => ['in', null],
             'Envoyé par l’assistant : ' => ['out', 'IA'],
+            App\Services\Assistant::FOLLOW_UP => ['out', 'IA, relance'],
             'Envoyé par vous : ' => ['out', 'Vous, depuis le téléphone'],
             'Envoyé : ' => ['out', 'Vous'],
             'Question à Boreil : ' => ['note', 'L’IA vous a demandé : '],
@@ -55,7 +56,7 @@
                             <li>
                                 <a href="{{ route('dashboard.conversations', array_filter(['lead' => $l->id, 'filtre' => $filter])) }}" @class(['convo-item', 'active' => $current?->id === $l->id]) @if($current?->id === $l->id) aria-current="true" @endif>
                                     <span class="convo-top"><b>{{ $l->company_name }}</b>@if($m)<time datetime="{{ $m->happened_at->toIso8601String() }}">{{ $m->happened_at->isToday() ? $m->happened_at->format('H:i') : $m->happened_at->format('d/m') }}</time>@endif</span>
-                                    <span class="convo-last">{{ $kind === 'out' ? ($who === 'IA' ? 'IA : ' : 'Vous : ') : '' }}{{ $text }}</span>
+                                    <span class="convo-last">{{ $kind === 'out' ? (str_starts_with((string) $who, 'IA') ? 'IA : ' : 'Vous : ') : '' }}{{ $text }}</span>
                                     <span class="badge bg-{{ $color }}">{{ $label }}</span>
                                 </a>
                             </li>

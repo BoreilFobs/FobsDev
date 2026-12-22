@@ -185,7 +185,10 @@ class McpTools
                 'lead_id' => $int, 'on' => $bool + ['description' => 'With lead_id: answer this lead or not. Without: automatic answers as a whole'],
                 'ads' => $bool + ['description' => 'Answer new Facebook ad contacts (they become leads either way)'],
                 'others' => $bool + ['description' => 'Answer other new people who write on their own (site button, shared number), except people the owner already wrote to from this number and groups'],
-                'opens' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 23, 'description' => 'Hour it starts answering, Cameroon time'],
+                'follow_ups' => $bool + ['description' => 'Write again to leads who stop answering the assistant: once the same day, once more days later'],
+                'follow_up_hours' => ['type' => 'integer', 'enum' => Assistant::FOLLOW_UP_HOURS, 'description' => 'Hours of silence before the same-day follow-up'],
+                'follow_up_days' => ['type' => 'integer', 'enum' => Assistant::FOLLOW_UP_DAYS, 'description' => 'Days before the last follow-up'],
+                'opens' => ['type' => 'integer', 'minimum' => 0, 'maximum' => 23, 'description' => 'Hour it starts answering, Cameroon time; the number shows online during its hours'],
                 'closes' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 24, 'description' => 'Hour it stops, after opens'],
                 'owner_phone' => $str + ['description' => 'The owner’s personal number, where the assistant asks its questions; not the linked one'],
                 'opener' => $strOrNull + ['description' => 'The gentle first message; {entreprise} becomes the lead’s name; null brings back the default'],
@@ -626,6 +629,7 @@ class McpTools
     private function updateWhatsappAssistant(array $a): array
     {
         $a = $this->check($a, ['lead_id' => 'nullable|integer|exists:leads,id', 'on' => 'nullable|boolean', 'ads' => 'nullable|boolean', 'others' => 'nullable|boolean',
+            'follow_ups' => 'nullable|boolean', 'follow_up_hours' => ['nullable', Rule::in(Assistant::FOLLOW_UP_HOURS)], 'follow_up_days' => ['nullable', Rule::in(Assistant::FOLLOW_UP_DAYS)],
             'opens' => 'nullable|integer|min:0|max:23', 'closes' => 'nullable|integer|min:1|max:24', 'owner_phone' => 'nullable|string|max:30',
             'opener' => 'nullable|string|max:1000', 'notes' => 'nullable|string|max:3000', 'labels' => 'nullable|array|max:30', 'labels.*' => 'string|max:40']);
         if (! empty($a['lead_id'])) {
@@ -665,6 +669,15 @@ class McpTools
         if (isset($a['others'])) {
             Setting::put('assistant.others', $a['others'] ? null : '0');
         }
+        if (isset($a['follow_ups'])) {
+            Setting::put('assistant.followups', $a['follow_ups'] ? null : '0');
+        }
+        if (isset($a['follow_up_hours'])) {
+            Setting::put('assistant.followup_hours', $a['follow_up_hours'] == 4 ? null : (string) $a['follow_up_hours']);
+        }
+        if (isset($a['follow_up_days'])) {
+            Setting::put('assistant.followup_days', $a['follow_up_days'] == 3 ? null : (string) $a['follow_up_days']);
+        }
         if (array_key_exists('notes', $a)) {
             Setting::put('assistant.notes', trim((string) $a['notes']) ?: null);
         }
@@ -678,6 +691,7 @@ class McpTools
             }
             Setting::put('assistant.enabled', $a['on'] ? '1' : null);
         }
+        Assistant::presence(true);
 
         return $this->assistantSettings();
     }
@@ -687,6 +701,7 @@ class McpTools
         [$opens, $closes] = Assistant::hours();
 
         return ['on' => Assistant::enabled(), 'answers_ad_contacts' => Assistant::forAds(), 'answers_other_new_contacts' => Assistant::forOthers(), 'hours' => "from $opens:00 to $closes:00 Cameroon time",
+            'follow_ups' => ($f = Assistant::followUps()) ? "{$f[0]} hours after its last unanswered message, then {$f[1]} days later" : 'off',
             'owner_phone' => Assistant::ownerPhone(), 'opener' => Assistant::opener(), 'notes' => Assistant::notes(), 'labels' => Assistant::tags()];
     }
 

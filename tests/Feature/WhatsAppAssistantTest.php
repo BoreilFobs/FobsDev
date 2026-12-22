@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\WhatsAppController;
+use App\Jobs\AssistantFollowUp;
 use App\Jobs\AssistantReply;
 use App\Jobs\SendProspectionMessage;
 use App\Models\Lead;
@@ -36,6 +37,7 @@ class WhatsAppAssistantTest extends TestCase
         Cache::flush();
         Setting::put('assistant.enabled', '1');
         Setting::put('assistant.owner_phone', self::OWNER);
+        Setting::put('assistant.followups', '0'); // the queue runs jobs at once here: the follow-up tests switch them on
         $this->travelTo(Carbon::parse('2026-12-22 10:00', Assistant::TIMEZONE));
     }
 
@@ -55,6 +57,8 @@ class WhatsAppAssistantTest extends TestCase
             'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
             'evo.test/chat/whatsappNumbers/*' => fn (Request $r) => Http::response(collect($r['numbers'])->map(fn ($n) => ['exists' => true, 'jid' => "$n@s.whatsapp.net", 'number' => $n])->all()),
             'evo.test/message/sendText/*' => $sent,
+            'evo.test/instance/setPresence/*' => fn (Request $r) => Http::response(['presence' => $r['presence']], 201),
+            'evo.test/chat/markMessageAsRead/*' => Http::response(['read' => 'success'], 201),
             'evo.test/chat/findMessages/*' => fn (Request $r) => Http::response(['messages' => ['total' => $r['where']['key']['remoteJid'] === self::FRIEND.'@s.whatsapp.net' ? 2 : 0, 'records' => []]]),
             'generativelanguage.googleapis.com/*' => $ai,
         ]);
@@ -159,6 +163,102 @@ class WhatsAppAssistantTest extends TestCase
             ->assertRedirect(route('dashboard.conversations', ['lead' => $ai->id]));
         $this->assertSame(['Je vous appelle demain.'], $this->sentTo('237677000011'));
         $this->assertFalse($ai->fresh()->assistant);
+    }
+
+    public function test_answering_shows_the_number_online_and_reads_the_messages_first(): void
+    {
+        $lead = $this->lead();
+        $this->fake(['action' => 'repondre', 'messages' => ['Un site vitrine commence à 100 000 FCFA. Quelle est votre activité ?']]);
+
+        $this->webhook('237677000011', 'Bonjour, c’est combien ?', ['key' => ['id' => 'M1', 'remoteJid' => '1234567890@lid', 'remoteJidAlt' => '237677000011@s.whatsapp.net']]);
+
+        $calls = Http::recorded()->map(fn ($pair) => $pair[0])->filter(fn (Request $r) => str_contains($r->url(), 'evo.test/') && ! str_contains($r->url(), 'connectionState') && ! str_contains($r->url(), 'fetchInstances'))->values();
+        $this->assertStringContainsString('setPresence', $calls[0]->url());
+        $this->assertSame('available', $calls[0]['presence']);
+        $this->assertStringContainsString('markMessageAsRead', $calls[1]->url());
+        $this->assertSame([['remoteJid' => '237677000011@s.whatsapp.net', 'fromMe' => false, 'id' => 'M1']], $calls[1]['readMessages']); // a phone address: Evolution skips private ids
+        $this->assertStringContainsString('sendText', $calls->last()->url());
+        $this->assertNull(Cache::get("whatsapp.unread.{$lead->id}"));
+    }
+
+    public function test_the_number_is_online_during_its_hours_only(): void
+    {
+        $this->fake();
+        $presences = fn () => Http::recorded(fn (Request $r) => str_contains($r->url(), 'setPresence'))->map(fn ($pair) => $pair[0]['presence'])->values()->all();
+
+        Assistant::presence();
+        Assistant::presence(); // said again: back online after a reconnection
+        $this->travelTo(Carbon::parse('2026-12-22 23:00', Assistant::TIMEZONE));
+        Assistant::presence();
+        Assistant::presence(); // offline is said once, so it never overrides the phone at night
+        $this->assertSame(['available', 'available', 'unavailable'], $presences());
+
+        $this->travelTo(Carbon::parse('2026-12-23 09:00', Assistant::TIMEZONE));
+        Setting::put('assistant.enabled', null);
+        Assistant::presence(true); // switched off: offline
+        $this->assertSame('unavailable', last($presences()));
+        $this->assertSame(1, collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())->filter(fn ($e) => $e->description === 'whatsapp-presence')->count());
+    }
+
+    public function test_a_silent_lead_is_followed_up_the_same_day_then_days_later(): void
+    {
+        Setting::put('assistant.followups', null); // on: 4 hours, then 3 days
+        Queue::fake([AssistantFollowUp::class]);
+        $lead = $this->lead();
+        $this->fake(
+            ['action' => 'repondre', 'messages' => ['Un site vitrine commence à 100 000 FCFA. Quelle est votre activité ?']],
+            ['action' => 'repondre', 'messages' => ['Vous avez pu y réfléchir ?']],
+            ['action' => 'repondre', 'messages' => ['Êtes-vous toujours intéressé par un site ?']],
+        );
+        $this->webhook('237677000011', 'Bonjour, c’est combien ?');
+        $answer = $lead->activities()->where('body', 'like', 'Envoyé par l’assistant : %')->sole();
+
+        $first = Queue::pushed(AssistantFollowUp::class)->sole();
+        $this->assertSame([$lead->id, $answer->id, 1], [$first->leadId, $first->after, $first->step]);
+        $this->assertSame('14:00', $first->delay->timezone(Assistant::TIMEZONE)->format('H:i'));
+
+        $this->travelTo($first->delay);
+        $first->handle();
+        $this->assertSame(['Un site vitrine commence à 100 000 FCFA. Quelle est votre activité ?', 'Vous avez pu y réfléchir ?'], $this->sentTo('237677000011'));
+        $relance = $lead->activities()->where('body', Assistant::FOLLOW_UP.'Vous avez pu y réfléchir ?')->sole();
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'Relance-le en douceur'));
+
+        $last = Queue::pushed(AssistantFollowUp::class)->last();
+        $this->assertSame([$relance->id, 2], [$last->after, $last->step]);
+        $this->assertSame('2026-12-25 14:00', $last->delay->timezone(Assistant::TIMEZONE)->format('Y-m-d H:i'));
+        $this->travelTo($last->delay);
+        $last->handle();
+        $this->assertSame('Êtes-vous toujours intéressé par un site ?', last($this->sentTo('237677000011')));
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'generativelanguage') && str_contains($r['contents'][0]['parts'][0]['text'], 'Toi (Boreil), une relance : Vous avez pu y réfléchir ?'));
+        $this->assertCount(2, Queue::pushed(AssistantFollowUp::class)); // two follow-ups, never a third
+        $this->get(route('dashboard.conversations', ['lead' => $lead->id]))->assertOk()->assertSee('IA, relance');
+    }
+
+    public function test_a_follow_up_gives_way_to_an_answer_and_waits_for_its_hours(): void
+    {
+        Setting::put('assistant.followups', null);
+        Queue::fake([AssistantFollowUp::class]);
+        $this->fake();
+        $lead = $this->lead();
+        $ours = $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par l’assistant : Quelle est votre activité ?', 'happened_at' => now()]);
+
+        // it answered in between: nothing more
+        $answered = $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Reçu : Je suis restaurateur', 'happened_at' => now()]);
+        (new AssistantFollowUp($lead->id, $ours->id, 1))->handle();
+        $this->assertSame([], $this->sentTo('237677000011'));
+        $answered->delete();
+
+        // after its hours: it waits for the morning
+        $this->travelTo(Carbon::parse('2026-12-22 23:30', Assistant::TIMEZONE));
+        (new AssistantFollowUp($lead->id, $ours->id, 1))->handle();
+        $this->assertSame('08', Queue::pushed(AssistantFollowUp::class)->sole()->delay->timezone(Assistant::TIMEZONE)->format('H'));
+
+        // the same day has gone by: straight to the last follow-up, days after the message
+        $this->travelTo(Carbon::parse('2026-12-23 10:30', Assistant::TIMEZONE));
+        (new AssistantFollowUp($lead->id, $ours->id, 1))->handle();
+        $last = Queue::pushed(AssistantFollowUp::class)->last();
+        $this->assertSame([2, '2026-12-25 10:00'], [$last->step, $last->delay->timezone(Assistant::TIMEZONE)->format('Y-m-d H:i')]);
+        $this->assertSame([], $this->sentTo('237677000011'));
     }
 
     public function test_a_doubt_goes_to_the_owner_and_the_answer_comes_back_to_the_lead(): void
@@ -273,6 +373,8 @@ class WhatsAppAssistantTest extends TestCase
             'evo.test/instance/connectionState/*' => Http::response(['instance' => ['state' => 'open']]),
             'evo.test/instance/fetchInstances*' => Http::response([['connectionStatus' => 'open', 'ownerJid' => '237690000000@s.whatsapp.net']]),
             'evo.test/message/sendText/*' => Http::response(['key' => ['id' => 'A1']], 201),
+            'evo.test/instance/setPresence/*' => Http::response([], 201),
+            'evo.test/chat/markMessageAsRead/*' => Http::response([], 201),
             'generativelanguage.googleapis.com/*' => Http::response(['error' => ['message' => 'quota']], 429),
         ]);
 
@@ -331,6 +433,11 @@ class WhatsAppAssistantTest extends TestCase
         $this->assertSame([], Assistant::tags()); // no labels: it puts none
         $this->assertTrue(Assistant::forAds());
         $this->assertSame([8, 22], Assistant::hours());
+        $this->assertNull(Assistant::followUps());
+        $put(['enabled' => '1', 'owner_phone' => '699445566', 'followups' => '1', 'followup_hours' => '6', 'followup_days' => '2'])->assertSessionHasNoErrors();
+        $this->assertSame([6, 2], Assistant::followUps());
+        $put(['enabled' => '1', 'owner_phone' => '699445566', 'followups' => '1', 'followup_hours' => '5'])->assertSessionHasErrors('followup_hours');
+        Http::assertSent(fn (Request $r) => str_contains($r->url(), 'setPresence') && $r['presence'] === 'available'); // saved during its hours: online at once
 
         $waiting = $this->lead(['company_name' => 'Pressing Royal', 'contact_phone' => '677000022', 'assistant_question' => 'Faites-vous les logos ?', 'assistant_asked_at' => now()]);
         $this->get(route('dashboard.assistant'))->assertOk()->assertSee('Votre numéro personnel')->assertSee('Ce qu’il doit savoir')

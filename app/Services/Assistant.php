@@ -3,12 +3,14 @@
 namespace App\Services;
 
 use App\Http\Controllers\WhatsAppController;
+use App\Jobs\AssistantFollowUp;
 use App\Jobs\AssistantReply;
 use App\Models\Activity;
 use App\Models\Lead;
 use App\Models\Setting;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -66,6 +68,29 @@ class Assistant
     public static function forOthers(): bool
     {
         return Setting::get('assistant.others') !== '0';
+    }
+
+    public const FOLLOW_UP = 'Relance de l’assistant : ';
+
+    public const FOLLOW_UP_HOURS = [2, 3, 4, 6, 8];
+
+    public const FOLLOW_UP_DAYS = [2, 3, 4];
+
+    /** [hours of silence before the same-day follow-up, days before the last one], or null when follow-ups are off. */
+    public static function followUps(): ?array
+    {
+        return Setting::get('assistant.followups') === '0' ? null
+            : [(int) (Setting::get('assistant.followup_hours') ?? 4), (int) (Setting::get('assistant.followup_days') ?? 3)];
+    }
+
+    /** Online during its hours, offline outside them. Run every five minutes, which also puts it back online after a reconnection. */
+    public static function presence(bool $force = false): void
+    {
+        $online = self::enabled() && self::open(now());
+        if ($online || $force || Cache::get('whatsapp.presence') !== 'offline') { // offline is said once, not to override the phone
+            WhatsApp::presence($online);
+        }
+        Cache::forever('whatsapp.presence', $online ? 'online' : 'offline');
     }
 
     /** [opening hour, closing hour], Cameroon time. */
@@ -142,10 +167,13 @@ class Assistant
     /** Reads the conversation, asks the AI what to do, and does it. */
     public static function reply(Lead $lead): void
     {
+        WhatsApp::presence(true); // as a person picking up the phone: online, the messages read, then typing
+        WhatsApp::read(Cache::pull("whatsapp.unread.{$lead->id}", []));
         $decision = self::decide($lead);
+        $last = null;
         foreach ($decision['messages'] as $text) {
             WhatsApp::send($lead->contact_phone, $text, min(12000, max(2500, mb_strlen($text) * 50)));
-            $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par l’assistant : '.$text, 'happened_at' => now()]);
+            $last = $lead->activities()->create(['type' => 'whatsapp', 'body' => 'Envoyé par l’assistant : '.$text, 'happened_at' => now()]);
         }
         if ($decision['messages']) {
             $lead->update(['last_contact_date' => now()]);
@@ -155,12 +183,39 @@ class Assistant
             'demander' => self::ask($lead, $decision['question'] ?: 'Que dois-je répondre ?', $decision['resume']),
             'passer_la_main' => self::handOver($lead, $decision['question'] ?: 'Le prospect attend la suite.', $decision['resume']),
             'terminer' => self::pause($lead, 'le prospect n’est pas intéressé.'),
-            default => null,
+            default => $last ? self::scheduleFollowUp($lead, $last->id, 1) : null,
         };
     }
 
+    /** Queues follow-up $step after the message $after: the first some hours of silence later, the last some days later. */
+    public static function scheduleFollowUp(Lead $lead, int $after, int $step, ?Carbon $from = null): void
+    {
+        if ($rule = self::followUps()) {
+            $from = ($from ?? now())->copy();
+            AssistantFollowUp::dispatch($lead->id, $after, $step)->delay(self::slot($step === 1 ? $from->addHours($rule[0]) : $from->addDays($rule[1])));
+        }
+    }
+
+    /** Writes again to a lead who went quiet after the assistant's last message: once the same day, once more days later. */
+    public static function followUp(Lead $lead, int $step): void
+    {
+        $text = self::decide($lead, null, $step === 1
+            ? 'Il n’a pas répondu à ton dernier message depuis quelques heures. Relance-le en douceur, en un seul message très court (15 mots au plus) : rebondis sur votre dernier échange et demande s’il a pu y réfléchir ou s’il a une question. Ne répète pas ton dernier message, ne te présente pas, ne mets pas de pression. Choisis repondre.'
+            : 'Il n’a plus répondu depuis plusieurs jours, même après une relance. Écris-lui un dernier message court (20 mots au plus) et poli pour savoir s’il est toujours intéressé, en lui laissant la porte ouverte. Ne répète pas tes messages précédents. Choisis repondre.')['messages'][0] ?? null;
+        if (! $text) {
+            return;
+        }
+        WhatsApp::presence(true);
+        WhatsApp::send($lead->contact_phone, $text, min(12000, max(2500, mb_strlen($text) * 50)));
+        $sent = $lead->activities()->create(['type' => 'whatsapp', 'body' => self::FOLLOW_UP.$text, 'happened_at' => now()]);
+        $lead->update(['last_contact_date' => now()]);
+        if ($step === 1) {
+            self::scheduleFollowUp($lead, $sent->id, 2);
+        }
+    }
+
     /** ['action', 'messages' => [...], 'question', 'resume', 'etiquettes' => [...]] from the AI, cleaned up. $activities: a conversation to try instead of the journal. */
-    public static function decide(Lead $lead, ?Collection $activities = null): array
+    public static function decide(Lead $lead, ?Collection $activities = null, string $now = ''): array
     {
         $schema = ['type' => 'OBJECT', 'properties' => [
             'action' => ['type' => 'STRING', 'enum' => self::ACTIONS],
@@ -171,7 +226,7 @@ class Assistant
         if ($tags = self::tags()) {
             $schema['properties']['etiquettes'] = ['type' => 'ARRAY', 'items' => ['type' => 'STRING', 'enum' => $tags]];
         }
-        $answer = json_decode(Prospection::gemini(self::prompt($lead, $activities), $schema), true);
+        $answer = json_decode(Prospection::gemini(self::prompt($lead, $activities, $now), $schema), true);
         if (! is_array($answer)) {
             throw new RuntimeException('L’IA a répondu dans un format illisible.');
         }
@@ -190,7 +245,7 @@ class Assistant
         ];
     }
 
-    public static function prompt(Lead $lead, ?Collection $activities = null): string
+    public static function prompt(Lead $lead, ?Collection $activities = null, string $now = ''): string
     {
         $fromAd = str_starts_with((string) $lead->description, Prospection::FROM_AD);
         $fromChat = str_starts_with((string) $lead->description, Prospection::FROM_CHAT);
@@ -202,6 +257,7 @@ class Assistant
                 $text = Str::after($a->body, ' : ');
                 $who = match (true) {
                     str_starts_with($a->body, 'Reçu : ') => 'Prospect',
+                    str_starts_with($a->body, self::FOLLOW_UP) => 'Toi (Boreil), une relance',
                     str_starts_with($a->body, 'Envoyé') => 'Toi (Boreil)',
                     str_starts_with($a->body, 'Question à Boreil : ') => '(Tu as demandé à Boreil)',
                     str_starts_with($a->body, 'Réponse de Boreil : ') => '(Boreil t’a répondu, sers-t’en)',
@@ -238,6 +294,7 @@ class Assistant
             ."- Il n’est pas intéressé ou demande d’arrêter : remercie-le en une phrase et choisis terminer.\n"
             .($tags ? "\nÉTIQUETTES, pour son suivi\n- Déjà posées : ".($lead->tags ? implode(', ', $lead->tags) : 'aucune')."\n- Ajoute seulement celles que le prospect a dites ou montrées lui-même, jamais une supposition ni une simple demande d’information, parmi : ".implode(', ', $tags).". Aucune si rien de nouveau.\n" : '')
             ."\nLA CONVERSATION, la plus ancienne en premier\n".($lines ?: '(rien encore)')."\n"
+            .($now !== '' ? "\nMAINTENANT\n$now\n" : '')
             ."\nRéponds en JSON. action : repondre, demander (tu attends une information de Boreil), passer_la_main ou terminer. messages : ce que tu envoies au prospect maintenant, vide si rien. question : pour Boreil quand tu choisis demander ou passer_la_main, ce qu’il doit savoir ou faire. resume : une phrase, qui est le prospect et ce qu’il veut.".($tags ? ' etiquettes : celles à ajouter.' : '');
     }
 

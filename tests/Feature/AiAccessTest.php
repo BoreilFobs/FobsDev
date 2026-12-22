@@ -233,10 +233,11 @@ class AiAccessTest extends TestCase
         [, $updated] = $this->tool('update_lead', ['id' => $added['added']['id'], 'tags' => []]);
         $this->assertArrayNotHasKey('tags', $updated['updated']);
 
-        [$error, $settings] = $this->tool('update_whatsapp_assistant', ['ads' => false, 'others' => false, 'opens' => 9, 'closes' => 19, 'notes' => 'Pas de logos.', 'labels' => ['Chaud', 'Froid']]);
+        [$error, $settings] = $this->tool('update_whatsapp_assistant', ['ads' => false, 'others' => false, 'follow_ups' => true, 'follow_up_hours' => 6, 'follow_up_days' => 2, 'opens' => 9, 'closes' => 19, 'notes' => 'Pas de logos.', 'labels' => ['Chaud', 'Froid']]);
         $this->assertFalse($error);
         $this->assertFalse($settings['answers_ad_contacts']);
         $this->assertFalse($settings['answers_other_new_contacts']);
+        $this->assertSame('6 hours after its last unanswered message, then 2 days later', $settings['follow_ups']);
         $this->assertSame('from 9:00 to 19:00 Cameroon time', $settings['hours']);
         $this->assertSame(['Chaud', 'Froid'], $settings['labels']);
         $this->assertSame('Pas de logos.', $settings['notes']);
